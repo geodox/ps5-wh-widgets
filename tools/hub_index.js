@@ -8,6 +8,11 @@
 // and with --ref also <dir>/xref_<ref fw>_<fw>.json mapping every ref module to a
 // module on <hub.hbc>. <dir> defaults to dumps/hub-atlas.
 //
+// The Control Center bundle is indexed the same way, with its own area seeds
+// (cards, fcbar, multitask, deeplink, ...): `--app cc`, or detected from the
+// bundle's SCE_RNPS_CONTROL_CENTER_* error codes. <dir> then defaults to
+// dumps/cc-atlas. Hub output is unchanged.
+//
 // The output is derived from decrypted Sony bytecode: it stays in dumps/ (git-
 // ignored) and is never committed. This script only reads the dumps.
 //
@@ -336,10 +341,63 @@ const SEEDS = [
   ['network', 'network client / API endpoints', (r, s) => any(s, /^https:\/\/\{?[a-z]/) && r.size > 1000],
 ];
 
+// Control Center bundle (rnps control-center, `pscontrolcenter:`). The generic
+// seeds (module system, vendor, react-navigation, shell, i18n, telemetry, network,
+// product) are the hub's own, by label; the app seeds come first so a card module
+// never lands in a generic area. Same rule: content anchors only, never ids.
+const GENERIC = /^(webpack DllReference|base_dll handle|Babel runtime|zen-observable|colour parser|RNPS platform package|entry module|boot: JS exception|react-navigation|route \/ navigator definition|Hub SDK|shell |native module wrapper|Localizable|i18n|msgid table|telemetry$|network|backgrounds|data store|product: )/;
+const pick = re => SEEDS.filter(([, label]) => re.test(label));
+const CC_SEEDS = [
+  ...pick(/^(webpack DllReference|base_dll handle|Babel runtime|zen-observable|colour parser|RNPS platform package|entry module|boot: JS exception)/),
+  ['boot', 'CC app component (strand manager init, ActionCardHost, lifecycle tasks)', (r, s) => has(s, 'EnsureActionCardHostExists', 'initializeACStrandManager')],
+  ['boot', 'CC lifecycle (activated / willDeactivate / deactivated tasks)', (r, s, x) => x.includes('LifeCycle') && has(s, 'willDeactivate', 'deactivated')],
+  ['cards', 'AC strand manager (services, add/update/remove card)', (r, s, x) => x.includes('initializeACStrandManager') && x.includes('getServiceInstance')],
+  ['cards', 'AC service registry (getServices)', (r, s, x) => x.includes('getServices') && s.has('actionCardDebug')],
+  ['cards', 'AC service base class (ACService)', (r, s) => has(s, 'onContextChange', 'onDeeplink', 'actionCardTypes', 'serviceName') && r.size < 1000],
+  ['cards', 'AC context event types', (r, s, x) => x.includes('CONTEXT_TYPE_INIT') || s.has('CONTEXT_TYPE_INIT') && s.has('CONTEXT_TYPE_MULTITASK_EXITED') && r.size < 600],
+  ['cards', 'AC strand (order, pending changes, subscribers)', (r, s, x) => x.includes('getStrand') && x.includes('commitPendingStrandChanges')],
+  ['cards', 'AC persistence (CC_AC_IDS / CC_AC_ID:<id>)', (r, s, x) => x.includes('saveActionCardIDs')],
+  ['cards', 'AC strand transaction', (r, s, x) => x.includes('enterTransaction') && x.includes('exitTransaction')],
+  ['cards', 'AC freshness', (r, s, x) => x.includes('isActionCardFresh')],
+  ['cards', 'AC card sets (USER_INITIATED, SYSTEM_SET_ORDER)', (r, s, x) => x.includes('SYSTEM_SET_ORDER')],
+  ['cards', 'AC id helpers', (r, s, x) => x.includes('flattenCardIDs') && x.includes('mapCardIDSetToCards')],
+  ['cards', 'floated / multitasked cards', (r, s, x) => x.includes('fetchFloatedActionCards')],
+  ['cards', 'AC deeplink slice', (r, s, x) => x.includes('DEEPLINK_CARD_ID_PREFIX')],
+  ['cards', 'AC telemetry type labels (getActionCardType)', (r, s, x) => x.includes('getActionCardType') && x.includes('CCTelemetryProvider')],
+  ['cards', 'AC SDK index (@rnps-ppr/action-card-sdk)', (r, s, x) => x.includes('ActionCardHost') && x.includes('createRootActionCardContainer')],
+  ['cards', 'AC SDK common index (ActionCard, CommonUITemplate, ...)', (r, s, x) => x.includes('CommonUITemplate') && x.includes('ActionCard') && x.includes('Header')],
+  ['cards', 'ActionCardHost (app-module host channel)', (r, s) => s.has('pscontrolcenter:action-cards-host') && s.has('preloadActionCardTypes')],
+  ['cards', 'ActionCardContainer (mode state machine, keys, options menu)', (r, s, x) => x.length === 1 && x[0] === 'ActionCardContainer'],
+  ['cards', 'card body (CommonUITemplate / AppModulePortal)', (r, s) => s.has('PINP_BOTTOM_CENTER_SR_LABEL') && s.has('msgid_sr_set_multitasking_position')],
+  ['cards', 'CommonUITemplate (header, message, face)', (r, s) => has(s, 'SELECTED_FACE_HEIGHT', 'FaceBg', 'ac-image-face-bg')],
+  ['cards', 'AC sizes (presets, clamping)', (r, s, x) => x.includes('AC_SIZES')],
+  ['cards', 'action card strand carousel', (r, s, x) => x.includes('ActionCarouselContainer')],
+  ['cards', 'ActionCardLayer (deeplink layer)', (r, s, x) => x.includes('ActionCardLayer')],
+  ['cards', 'loading stencils', (r, s, x) => x.includes('StencilGlanceActionCard')],
+  ['cards', 'card service', (r, s) => s.has('actionCardTypes') && (s.has('onContextChange') || s.has('onDeeplink'))],
+  ['deeplink', 'CC deeplink handler (PS button, action-card / function-control targets)', (r, s) => s.has('[ControlCenter] Invalid deeplink parameter : ')],
+  ['multitask', 'multitask service', (r, s, x) => x.includes('MultitaskService')],
+  ['multitask', 'multitask card layer (PinP / split screen)', (r, s) => s.has('pullMultitaskCardIntoAppModulePortal')],
+  ['multitask', 'multitask scene control', (r, s) => has(s, 'SPLIT_SCREEN_RIGHT', 'SceneControl', 'DEFAULT_LAYOUT')],
+  ['layout', 'AC layout constants (AC_MODE, AC_DIMENSIONS, anchors)', (r, s, x) => x.includes('AC_DIMENSIONS') && x.includes('AC_MODE') && r.exports.some(e => e.kind !== 'getter')],
+  ['fcbar', 'function-control reducer (order, visibility, customize)', (r, s, x) => x.includes('toggleCustomFCVisibility')],
+  ['fcbar', 'function-control table (id -> Component)', (r, s) => s.has('function control:home')],
+  ['fcbar', 'function-control customized component', (r, s, x) => x.includes('FunctionControlCustomizedComponent')],
+  ['fcbar', 'function-control component', (r, s, x) => x.some(n => /FunctionControl$/.test(n)) && !x.includes('ActionCardHost')],
+  ['store', 'CC store slice (resetControlCenter)', (r, s, x) => x.includes('resetControlCenter') && x.includes('initialState')],
+  ...SEEDS.filter(([, label]) => GENERIC.test(label) && !/^(webpack DllReference|base_dll handle|Babel runtime|zen-observable|colour parser|RNPS platform package|entry module|boot: JS exception)/.test(label)),
+];
+const APPS = {
+  hub: { seeds: SEEDS, out: 'hub-atlas', tier1: ['grid', 'mini', 'settings', 'hubsdk', 'shell', 'root', 'nav'] },
+  cc: { seeds: CC_SEEDS, out: 'cc-atlas', tier1: ['cards', 'boot', 'deeplink', 'fcbar', 'store'] },
+};
+// The Control Center bundle names its own error codes; everything else is a hub.
+const appOf = h => h.strings.includes('SCE_RNPS_CONTROL_CENTER_ERROR_UNEXPECTED_JS_EXCEPTION') ? 'cc' : 'hub';
+
 // Seeds whose requires are screens: route tables do not own what they route to.
 const ROUTE_TABLE = /^(main navigator|route \/ navigator definition)/;
 
-function assignAreas(recs, strsOf, entry) {
+function assignAreas(recs, strsOf, entry, seeds = SEEDS) {
   const byId = new Map(recs.map(r => [r.id, r]));
   const importers = new Map();
   for (const r of recs) for (const d of r.requires) { if (!importers.has(d)) importers.set(d, []); importers.get(d).push(r.id); }
@@ -367,7 +425,7 @@ function assignAreas(recs, strsOf, entry) {
   for (let pass = 0; pass < 2; pass++) for (const r of recs) {
     if (seed.has(r.id)) continue;
     const s = strsOf.get(r.id), x = r.exports.map(e => e.name);
-    for (const [area, label, test] of SEEDS) {
+    for (const [area, label, test] of seeds) {
       let ok = false;
       try { ok = test(r, s, x, ctx); } catch (e) { ok = false; }
       if (ok) { seed.set(r.id, { area, label }); break; }
@@ -452,8 +510,9 @@ function fwOf(file) {
   return m ? m[1] : 'xxxx';
 }
 
-function indexDump(file) {
+function indexDump(file, app) {
   const h = new HBC(file);
+  app = app || appOf(h);
   const kids = childMap(h);
   const mods = moduleTable(h);
   // webpack runtime (global code F1): __webpack_require__.s = <entry id>.
@@ -485,10 +544,11 @@ function indexDump(file) {
       .slice(0, 40);
     r.role = roleOf(r, s);
   }
-  assignAreas(recs, strsOf, entry);
+  assignAreas(recs, strsOf, entry, APPS[app].seeds);
   for (const r of recs) if (/^seed: /.test(r.area_by) && !r.role) r.role = r.area_by.slice(6);
   const wh = h.strings.filter(s => typeof s === 'string' && s.startsWith('__wh'));
   const doc = {
+    ...(app === 'hub' ? {} : { app }),   // hub indexes keep their original shape
     fw: fwOf(file),
     file: path.basename(file),
     sha1: crypto.createHash('sha1').update(h.buf).digest('hex'),
@@ -501,7 +561,7 @@ function indexDump(file) {
     areas: Object.fromEntries([...new Set(recs.map(r => r.area))].sort().map(a => [a, recs.filter(r => r.area === a).length])),
     modules: recs,
   };
-  return { h, doc, mods, strsOf };
+  return { h, doc, mods, strsOf, app };
 }
 
 // ---------------------------------------------------------------------------
@@ -638,10 +698,10 @@ function xref(A, B) {
 // New-firmware diff report: what is new, removed, changed (tree hash differs) or
 // moved (same tree, new id), with tier-1 modules and fid_match targets flagged.
 
-const TIER1_AREAS = new Set(['grid', 'mini', 'settings', 'hubsdk', 'shell', 'root', 'nav']);
-
 function diffReport(A, B, x) {
-  const { TARGETS, MODULES } = require('./fid_match.js');
+  const TIER1_AREAS = new Set(APPS[A.app].tier1);
+  // fid_match targets and MODULES are hub ids: flag them on hub diffs only.
+  const { TARGETS, MODULES } = A.app === 'hub' ? require('./fid_match.js') : { TARGETS: [], MODULES: [] };
   // Which ref module owns each patch target function.
   const kids = childMap(A.h);
   const owner = new Map();
@@ -680,22 +740,25 @@ function diffReport(A, B, x) {
 function main() {
   const argv = process.argv.slice(2);
   const opt = n => { const i = argv.indexOf(n); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
-  const outDir = path.resolve(opt('--out') || path.join(__dirname, '..', 'dumps', 'hub-atlas'));
+  const outOpt = opt('--out');
+  const appOpt = opt('--app');
+  if (appOpt && !APPS[appOpt]) { console.error(`unknown --app ${appOpt} (${Object.keys(APPS).join(', ')})`); process.exit(1); }
   const refFile = opt('--ref');
   const di = argv.indexOf('--diff');
   const diff = di >= 0;
   if (diff) argv.splice(di, 1);
   const [file] = argv;
-  if (!file || (diff && !refFile)) { console.error('usage: node tools/hub_index.js <hub.hbc> [--ref <ref.hbc> [--diff]] [--out <dir>]'); process.exit(1); }
+  if (!file || (diff && !refFile)) { console.error('usage: node tools/hub_index.js <app.hbc> [--ref <ref.hbc> [--diff]] [--app hub|cc] [--out <dir>]'); process.exit(1); }
+  const B = indexDump(file, appOpt);
+  const outDir = path.resolve(outOpt || path.join(__dirname, '..', 'dumps', APPS[B.app].out));
   fs.mkdirSync(outDir, { recursive: true });
   const write = (name, obj) => { const p = path.join(outDir, name); fs.writeFileSync(p, JSON.stringify(obj, null, 1) + '\n'); console.log('wrote ' + p); };
   // A patched dump (our bridge) or a second dump of one firmware gets its own name,
   // so it never overwrites the stock index of that firmware.
   const tagOf = d => d.patched ? `${d.fw}_${d.sha1.slice(0, 6)}_patched` : d.fw;
-  const B = indexDump(file);
   if (B.doc.patched) console.log('note: ' + B.doc.patched);
   if (refFile) {
-    const A = indexDump(refFile);
+    const A = indexDump(refFile, B.app);
     const tag = tagOf(B.doc) === tagOf(A.doc) ? `${B.doc.fw}_${B.doc.sha1.slice(0, 6)}` : tagOf(B.doc);
     write(`modules_fw${tag}.json`, B.doc);
     write(`modules_fw${tagOf(A.doc)}.json`, A.doc);

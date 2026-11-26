@@ -106,6 +106,39 @@
     return err && err.message ? err.message : String(err);
   }
 
+  // --- PROBE (temporary, do not commit): app require capture --------------------------
+  // Each app bundle's webpack runtime (F1) sets require.e/.m/.c/.d/... and finally
+  // `require.s = <entry id>` right before it calls require(entry). A setter for `s`
+  // on Function.prototype sees that assignment with `this` = the app's require. It
+  // re-defines `s` as an own value, so the assignment behaves as before. Installed
+  // before the base_dll check: the app bundle can be the runtime's first evaluation.
+  if (!root.__wh_reqhook) {
+    root.__wh_reqhook = 1;
+    try {
+      root.Object.defineProperty(root.Function.prototype, 's', {
+        configurable: true,
+        get: function () {
+          return undefined;
+        },
+        set: function (value) {
+          try {
+            root.Object.defineProperty(this, 's', {
+              value: value,
+              writable: true,
+              enumerable: true,
+              configurable: true,
+            });
+          } catch (e) {}
+          try {
+            // Keep every one (base_dll may have its own runtime); the probe logs them.
+            if (typeof this === 'function' && this.m && this.c && this.d)
+              (root.__wh_appreqs || (root.__wh_appreqs = [])).push(this);
+          } catch (e) {}
+        },
+      });
+    } catch (e) {}
+  }
+
   // --- Host modules ----------------------------------------------------------
   // base_dll is the shell's shared webpack-style module cache. Scan it for React,
   // the react-native vendor module (View and the PS components) and Image.
@@ -2593,6 +2626,97 @@
     }
   };
   wh.__telemetryGate();
+
+  // --- PROBE (temporary, do not commit): Control Center runtime discovery ----------
+  // Every ShellUI app bundle is webpack 5 with a `webpackChunkapplication` JSONP
+  // loader. Pushing a chunk with a runtime callback hands us that runtime's
+  // __webpack_require__, with no bridge delta. Logs straight to /__log because only
+  // the hub runtime flushes the log queue.
+  (function () {
+    var tag = 'rt' + ((root.Math.random() * 1e6) | 0),
+      tries = 0,
+      req = null;
+    function send(msg) {
+      try {
+        root.fetch(
+          'http://127.0.0.1:8098/__log?h=' +
+            hexEncode(('[probe ' + tag + (root.__wh_ishub ? ' hub' : '') + '] ' + msg).slice(0, 400))
+        );
+      } catch (e) {}
+    }
+    function sendList(label, list) {
+      var line = '';
+      for (var i = 0; i < list.length; i++) {
+        if (line.length + list[i].length > 330) {
+          send(label + ' ' + line);
+          line = '';
+        }
+        line += (line ? ' ' : '') + list[i];
+      }
+      send(label + ' ' + (line || '(none)'));
+    }
+    function scan(when) {
+      var cached = root.Object.keys(req.c || {}),
+        hits = [];
+      for (var i = 0; i < cached.length && hits.length < 60; i++) {
+        var ex = req.c[cached[i]] && req.c[cached[i]].exports,
+          keys = [];
+        if (!ex || (typeof ex !== 'object' && typeof ex !== 'function')) continue;
+        try {
+          keys = root.Object.keys(ex);
+        } catch (e) {}
+        for (var k = 0; k < keys.length; k++)
+          if (/ActionCard|FunctionControl|ControlCenter|CardType|CardID/.test(keys[k]))
+            hits.push(cached[i] + ':' + keys[k]);
+      }
+      send(when + ': ' + cached.length + ' modules loaded');
+      sendList(when + ' card exports', hits);
+    }
+    function step() {
+      var reqs = root.__wh_appreqs || [];
+      if (!reqs.length) {
+        if (++tries < 40) root.setTimeout(step, 500);
+        else send('no require captured after 20 s');
+        return;
+      }
+      var desc = [];
+      for (var i = 0; i < reqs.length; i++) {
+        var n = root.Object.keys(reqs[i].m || {}).length;
+        desc.push(
+          '#' + i + ' entry ' + reqs[i].s + ' ' + n + ' factories' +
+            (reqs[i] === root.base_dll ? ' =base_dll' : '') +
+            (root.__whRequire && reqs[i] === root.__whRequire ? ' =__whRequire' : '')
+        );
+        if (!req || n > root.Object.keys(req.m || {}).length) req = reqs[i];
+      }
+      sendList('captured ' + reqs.length + ':', desc);
+      var url = '',
+        apps = '';
+      try {
+        url = String(vendor.LinkingPS.initialURL);
+      } catch (e) {}
+      try {
+        apps = vendor.AppRegistry.getAppKeys().join(',');
+      } catch (e) {}
+      send(
+        'require ok: ' +
+          root.Object.keys(req.m || {}).length +
+          ' factories, entry ' +
+          req.s +
+          ', url ' +
+          url +
+          ', apps ' +
+          apps
+      );
+      scan('t+' + tries * 0.5 + 's');
+      root.setTimeout(function () {
+        scan('t+30s');
+      }, 30000);
+    }
+    try {
+      root.setTimeout(step, 1000);
+    } catch (e) {}
+  })();
 
   // --- Welcome Hub Settings rows ---------------------------------------------------
   // The Settings screen builds its rows in a useMemo and reads each row module's
