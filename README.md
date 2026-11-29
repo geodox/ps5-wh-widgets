@@ -119,6 +119,8 @@ It only reads from the console and writes `hub_fw<NNNN>_<hash>.hbc` on your PC. 
 
 Press the PS button and your widgets appear in the Control Center, in the card space above the function bar. The Control Center keeps running during a game, so this is how you see widgets in-game.
 
+![Payload Monitor, Payload Launcher, Console Stats and Network Info in the Control Center](img/cc_widgets.png)
+
 - The panel shows the custom widgets you placed on the Welcome Hub, in the same order and sizes (up to three columns).
 - **L2 / R2** switches between your widgets and the stock action cards. A selected card or VR mode always shows the stock cards.
 - **Welcome Hub Settings → Control Center** picks the view each open starts with: **Widgets** (default) or **Cards**.
