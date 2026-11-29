@@ -367,11 +367,13 @@ static void wh_log_endpoint(int c, char* q){
 }
 #define WH_SET_MAX 2048
 #define WH_SET_FILE ".settings.json"
-/* The settings file for w: <dir>/<id>/.settings.json for a widget, or <dir>/.hub.json
- * for ".hub", the loader's own (Welcome Hub Settings rows). No widget id starts with
- * a dot, so the two never meet. */
+/* The settings file for w: <dir>/<id>/.settings.json for a widget, <dir>/.hub.json
+ * for ".hub", the loader's own (Welcome Hub Settings rows), or <dir>/.cc.json for
+ * ".cc" (the Control Center panel's crash guard). No widget id starts with a dot,
+ * so they never meet. */
 static int wh_settings_path(const char* w, char* fp, size_t n){
   if (!strcmp(w, ".hub")) { snprintf(fp, n, "%s/.hub.json", WH_WIDGETS_DIR); return 1; }
+  if (!strcmp(w, ".cc")) { snprintf(fp, n, "%s/.cc.json", WH_WIDGETS_DIR); return 1; }
   if (!w[0] || !wh_name_ok(w, strlen(w))) return 0;
   snprintf(fp, n, "%s/%s/%s", WH_WIDGETS_DIR, w, WH_SET_FILE);
   return 1;

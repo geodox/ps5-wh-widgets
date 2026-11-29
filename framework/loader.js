@@ -30,10 +30,11 @@
   // --- Logging -------------------------------------------------------------
   // Log lines are queued and sent one at a time as GET requests to the
   // installer's /__log endpoint, which appends them to /data/wh-widgets/wh.log.
-  // Only the hub runtime sends; other runtimes drop their queue after 60 s.
+  // Only the hub and Control Center runtimes send (the Control Center's lines are
+  // tagged [cc]); other runtimes drop their queue after 60 s.
   var logQueue = root.__wh_logq || (root.__wh_logq = []);
   function flushLogQueue() {
-    if (!root.__wh_ishub) {
+    if (!root.__wh_ishub && !root.__wh_iscc) {
       if (root.__wh_lpt0 && Date.now() - root.__wh_lpt0 > 60000) {
         try {
           root.clearInterval(root.__wh_lp);
@@ -90,7 +91,7 @@
           'http://127.0.0.1:8098/__log?' +
           (widgetId ? 'w=' + hexEncode(widgetId) + '&' : '') +
           'h=' +
-          hexEncode(String(message).slice(0, 400)) +
+          hexEncode(((root.__wh_iscc ? '[cc] ' : '') + String(message)).slice(0, 400)) +
           (fatal ? '&f=1' : ''),
       });
       if (logQueue.length > 200) logQueue.shift();
@@ -106,12 +107,13 @@
     return err && err.message ? err.message : String(err);
   }
 
-  // --- PROBE (temporary, do not commit): app require capture --------------------------
-  // Each app bundle's webpack runtime (F1) sets require.e/.m/.c/.d/... and finally
+  // --- App require capture ---------------------------------------------------------
+  // Each app bundle's webpack runtime sets require.e/.m/.c/.d/... and finally
   // `require.s = <entry id>` right before it calls require(entry). A setter for `s`
   // on Function.prototype sees that assignment with `this` = the app's require. It
   // re-defines `s` as an own value, so the assignment behaves as before. Installed
   // before the base_dll check: the app bundle can be the runtime's first evaluation.
+  // The Control Center section below finds its modules through these.
   if (!root.__wh_reqhook) {
     root.__wh_reqhook = 1;
     try {
@@ -130,7 +132,6 @@
             });
           } catch (e) {}
           try {
-            // Keep every one (base_dll may have its own runtime); the probe logs them.
             if (typeof this === 'function' && this.m && this.c && this.d)
               (root.__wh_appreqs || (root.__wh_appreqs = [])).push(this);
           } catch (e) {}
@@ -290,6 +291,7 @@
           ['Slider', 'Slider'],
           ['CheckBox', 'CheckBox'],
           ['Modal', 'Modal'],
+          ['NativeModules', 'NativeModules'],
         ];
         for (var li = 0; li < lazyPairs.length; li++) {
           (function (pub, src) {
@@ -1207,8 +1209,10 @@
       FocusLayer ? createElement(FocusLayer, { name: 'wh-page:' + id, style: { flex: 1 } }, body) : body
     );
   }
-  // Add WH_PAGE_ROUTE to the main navigator's router, once. False when it is missing.
+  // Add WH_PAGE_ROUTE to the main navigator's router, once. False when it is missing,
+  // and always in the Control Center runtime (no hub navigator there: no pages yet).
   wh.__pageRoute = function () {
+    if (root.__wh_iscc) return false;
     if (wh.__pr !== undefined) return wh.__pr;
     wh.__pr = false;
     try {
@@ -1277,8 +1281,11 @@
     var next = root.Object.assign({}, hubState);
     next[key] = value;
     hubState = next;
-    if (key === 'visible') logLine(value ? 'hub tiles shown' : 'hub tiles covered by ' + (why || 'a screen'));
-    else logLine('hub app ' + (value ? 'active' : 'inactive'));
+    // The Control Center runtime drives both keys from its open / close: not logged.
+    if (!root.__wh_iscc) {
+      if (key === 'visible') logLine(value ? 'hub tiles shown' : 'hub tiles covered by ' + (why || 'a screen'));
+      else logLine('hub app ' + (value ? 'active' : 'inactive'));
+    }
     var listeners = hubListeners.slice();
     for (var i = 0; i < listeners.length; i++) {
       try {
@@ -1313,7 +1320,8 @@
         mod = id && typeof root.__whRequire === 'function' ? root.__whRequire(id) : null;
       wh.__hc = (mod && mod.HubAppContext) || null;
     } catch (e) {}
-    if (!wh.__hc) logLine('hub state: HubAppContext unavailable, hubFocused ignores the game row');
+    if (!wh.__hc && !root.__wh_iscc)
+      logLine('hub state: HubAppContext unavailable, hubFocused ignores the game row');
     return wh.__hc;
   };
   // { visible, focused } for any component in the hub (tiles and pages).
@@ -1986,7 +1994,7 @@
             height: dims.height,
             visible: isMini ? visible : undefined,
             setVisible: isMini ? setVisible : undefined,
-            openPage: root.__wh_pages[id] ? openPage : undefined,
+            openPage: root.__wh_pages[id] && !root.__wh_iscc ? openPage : undefined,
             storage: wh.__storage(id),
             hubVisible: hub.visible,
             hubFocused: hub.focused,
@@ -2571,9 +2579,9 @@
     } catch (e) {}
     if (!native || typeof native.SetEvent !== 'function') {
       logLine('telemetry: switch unavailable (VshNMTelemetryNq not found)', 0, 1);
-      return;
+      return loadHubSettings();
     }
-    if (native.SetEvent.__wh) return;
+    if (native.SetEvent.__wh) return loadHubSettings();
     t.send = native.SetEvent;
     var gate = function () {
       if (t.mode === 'filter') return t.send.apply(this, arguments);
@@ -2587,18 +2595,28 @@
     } catch (e) {}
     if (native.SetEvent !== gate) {
       logLine('telemetry: switch unavailable (SetEvent is read-only)', 0, 1);
-      return;
+      return loadHubSettings();
     }
-    // Read the setting; retry for 30 s (the payload may be busy), then send as usual.
+    loadHubSettings(function (ok) {
+      if (!ok) logLine('telemetry: setting not readable, sending as usual', 0, 1);
+      wh.__telemetryApply(wh.__hubSettings.telemetry);
+    });
+  };
+  // Read the saved hub settings; retry for 30 s (the payload may be busy), then go on
+  // without them. done(ok) runs once either way.
+  function loadHubSettings(done) {
     var tries = 0;
-    var load = function () {
-      var retry = function () {
-        if (++tries < 15) root.setTimeout(load, 2000);
-        else {
-          logLine('telemetry: setting not readable, sending as usual', 0, 1);
-          wh.__telemetryApply('filter');
-        }
-      };
+    function finish(ok) {
+      try {
+        if (done) done(ok);
+      } catch (e) {}
+      hubSettingsLoaded();
+    }
+    function retry() {
+      if (++tries < 15) root.setTimeout(load, 2000);
+      else finish(false);
+    }
+    function load() {
       try {
         root
           .fetch(HUB_SETTINGS_URL)
@@ -2607,16 +2625,18 @@
           })
           .then(function (saved) {
             if (saved && typeof saved === 'object') wh.__hubSettings = saved;
-            wh.__telemetryApply(wh.__hubSettings.telemetry);
+            finish(true);
           }, retry);
       } catch (e) {
         retry();
       }
-    };
+    }
     load();
-  };
-  wh.__setHubSetting = function (name, value) {
-    wh.__hubSettings[name] = value;
+  }
+  // A setting changed before the saved ones are in (the layout is read early) waits,
+  // so the first save never drops the saved settings. null: loading; undefined: loaded.
+  var hubPending = null;
+  function saveHubSettings() {
     try {
       root.fetch(
         'http://127.0.0.1:8098/__wset?w=.hub&h=' + hexEncode(root.JSON.stringify(wh.__hubSettings))
@@ -2624,94 +2644,569 @@
     } catch (e) {
       logLine('hub settings not saved: ' + errorText(e), 0, 1);
     }
+  }
+  function hubSettingsLoaded() {
+    var pending = hubPending;
+    hubPending = undefined;
+    if (!pending) return;
+    for (var k in pending) wh.__hubSettings[k] = pending[k];
+    saveHubSettings();
+  }
+  wh.__setHubSetting = function (name, value) {
+    if (hubPending !== undefined) {
+      (hubPending || (hubPending = {}))[name] = value;
+      return;
+    }
+    wh.__hubSettings[name] = value;
+    saveHubSettings();
   };
   wh.__telemetryGate();
 
-  // --- PROBE (temporary, do not commit): Control Center runtime discovery ----------
-  // Every ShellUI app bundle is webpack 5 with a `webpackChunkapplication` JSONP
-  // loader. Pushing a chunk with a runtime callback hands us that runtime's
-  // __webpack_require__, with no bridge delta. Logs straight to /__log because only
-  // the hub runtime flushes the log queue.
+  // --- Control Center: widgets in the card space -----------------------------------
+  // The Control Center (PS button) runs in its own ShellUI runtime, resident from boot
+  // and alive in-game. Its root scene draws the action-card strand inside a
+  // FocusLayerPS named 'action-carousel', just above the function-control bar, and
+  // reads the strand module's `default` export on every render. Swapping that export
+  // for CcStrand gives us the space: our panel shows there, and L2 / R2 switch to the
+  // stock cards. The stock strand is unmounted while the panel shows (its cards live
+  // in the strand manager, a service, so nothing is lost). Hiding it with display:
+  // 'none' instead crashed ShellUI natively when the Control Center closed. A selected
+  // card or Gen2 VR mode always shows the stock strand, and any panel error falls back
+  // to it.
+  // Crash guard: while the Control Center is open with the panel shown, .cc.json says
+  // {open: 1}; it goes back to 0 3 s after a clean close (at once after an open shorter
+  // than 1.5 s; `whctl reload` deletes it before its kill). A ShellUI that starts with
+  // open: 1 (the last one died with the panel open) skips the swap once, so a crash
+  // cannot repeat right away (a second ShellUI crash soon after reboots the console).
+  // Settings (Welcome Hub Settings > Control Center, hub setting `cc`): 'widgets'
+  // (default) or 'stock' is the view each open starts with. The panel mirrors the
+  // hub's placed custom widgets (hub setting ccWidgets, see __publishCcLayout). Both
+  // are re-read from the payload every 3 s while the Control Center is closed (a
+  // localhost GET), so a change made in the hub applies on the next open.
+  // The strand module is found by its export (ActionCarouselContainer), not by id.
+  // The root scene re-renders the strand on the next Control Center open, which
+  // mounts CcStrand (and a fresh stock strand inside it) once.
+  // ccLog goes straight to /__log (before the swap this runtime's queue is not sent).
   (function () {
-    var tag = 'rt' + ((root.Math.random() * 1e6) | 0),
-      tries = 0,
-      req = null;
-    function send(msg) {
+    var tries = 0,
+      ccMode = 'widgets', // this open's view; back to the default on every close
+      ccBroken = false,
+      strandEx = null, // the strand module's exports, once found
+      swapped = false,
+      ccListeners = [],
+      ccStylesLogged = false,
+      TILE = wh.StockTile,
+      // The strand's layer is a row (left 84, bottom 190, height 520, items at the
+      // bottom); the stock strand's wrapper repeats that so its layout is unchanged.
+      FILL = { flexGrow: 1, flexShrink: 1, alignSelf: 'stretch' },
+      STOCK = { flexGrow: 1, flexShrink: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-end' },
+      GUARD_URL = 'http://127.0.0.1:8098/__w',
+      ccMarked = -1,
+      openedAt = 0,
+      closedAt = 0,
+      closeTimer = null,
+      resetTimer = null;
+    function ccLog(msg) {
       try {
-        root.fetch(
-          'http://127.0.0.1:8098/__log?h=' +
-            hexEncode(('[probe ' + tag + (root.__wh_ishub ? ' hub' : '') + '] ' + msg).slice(0, 400))
-        );
+        root.fetch('http://127.0.0.1:8098/__log?h=' + hexEncode(('[cc] ' + msg).slice(0, 400)));
       } catch (e) {}
     }
-    function sendList(label, list) {
-      var line = '';
-      for (var i = 0; i < list.length; i++) {
-        if (line.length + list[i].length > 330) {
-          send(label + ' ' + line);
-          line = '';
-        }
-        line += (line ? ' ' : '') + list[i];
+    function json(value) {
+      try {
+        var flat = vendor.StyleSheet && vendor.StyleSheet.flatten;
+        return root.JSON.stringify(flat ? flat(value) : value);
+      } catch (e) {
+        return '(' + errorText(e) + ')';
       }
-      send(label + ' ' + (line || '(none)'));
     }
-    function scan(when) {
-      var cached = root.Object.keys(req.c || {}),
-        hits = [];
-      for (var i = 0; i < cached.length && hits.length < 60; i++) {
-        var ex = req.c[cached[i]] && req.c[cached[i]].exports,
-          keys = [];
-        if (!ex || (typeof ex !== 'object' && typeof ex !== 'function')) continue;
+    function ccMark(open) {
+      if (ccMarked === open) return;
+      ccMarked = open;
+      try {
+        root.fetch(GUARD_URL + 'set?w=.cc&h=' + hexEncode(root.JSON.stringify({ open: open })));
+      } catch (e) {}
+    }
+    function ccDefault() {
+      return wh.__hubSettings.cc === 'stock' ? 'stock' : 'widgets';
+    }
+    // Re-read the hub settings from the payload, then run done (also on failure).
+    function ccRefresh(done) {
+      try {
+        root
+          .fetch(HUB_SETTINGS_URL)
+          .then(function (response) {
+            return response.json();
+          })
+          .then(
+            function (saved) {
+              if (saved && typeof saved === 'object') wh.__hubSettings = saved;
+              done();
+            },
+            function () {
+              done();
+            }
+          );
+      } catch (e) {
+        done();
+      }
+    }
+    // Tell the mounted CcStrand that the mode or the settings changed.
+    function ccNotify() {
+      var listeners = ccListeners.slice();
+      for (var i = 0; i < listeners.length; i++) {
         try {
-          keys = root.Object.keys(ex);
+          listeners[i]();
         } catch (e) {}
-        for (var k = 0; k < keys.length; k++)
-          if (/ActionCard|FunctionControl|ControlCenter|CardType|CardID/.test(keys[k]))
-            hits.push(cached[i] + ':' + keys[k]);
       }
-      send(when + ': ' + cached.length + ' modules loaded');
-      sendList(when + ' card exports', hits);
     }
-    function step() {
+    function ccVisible() {
+      try {
+        return vendor.AppState.currentState === 'active';
+      } catch (e) {
+        return false;
+      }
+    }
+    // Circle on an entered tile: the root scene's own Back handler (on its focus layer)
+    // plays the close sound and calls LifeCycle.exitApp() whatever the tile does. While
+    // a tile is entered (__wh_lock), that exit leaves the tile instead, and the close
+    // sound is skipped.
+    function ccBackGuard() {
+      var reqs = root.__wh_appreqs || [],
+        life = null;
+      for (var i = 0; i < reqs.length && !life; i++) {
+        var cache = reqs[i].c || {},
+          ids = root.Object.keys(cache);
+        for (var k = 0; k < ids.length; k++) {
+          try {
+            var d = cache[ids[k]] && cache[ids[k]].exports && cache[ids[k]].exports['default'];
+            if (d && typeof d.exitApp === 'function' && typeof d.addTask === 'function') {
+              life = d;
+              break;
+            }
+          } catch (e) {}
+        }
+      }
+      if (!life) return ccLog('Back guard off: LifeCycle not found');
+      var exitApp = life.exitApp;
+      life.exitApp = function () {
+        if (root.__wh_lock && typeof root.__wh_exit === 'function') {
+          try {
+            root.__wh_exit();
+          } catch (e) {}
+          return;
+        }
+        return exitApp.apply(this, arguments);
+      };
+      var sound = vendor && vendor.SystemSoundPS;
+      if (sound && typeof sound.playByID === 'function') {
+        var playByID = sound.playByID;
+        sound.playByID = function (soundId) {
+          if (soundId === 'psfx_close_control_center' && root.__wh_lock) return;
+          return playByID.apply(this, arguments);
+        };
+      }
+    }
+    function findStrand() {
       var reqs = root.__wh_appreqs || [];
-      if (!reqs.length) {
+      for (var i = 0; i < reqs.length; i++) {
+        var cache = reqs[i].c || {},
+          ids = root.Object.keys(cache);
+        for (var k = 0; k < ids.length; k++) {
+          try {
+            var ex = cache[ids[k]] && cache[ids[k]].exports;
+            if (ex && ex.ActionCarouselContainer && ex.default) return ex;
+          } catch (e) {}
+        }
+      }
+      return null;
+    }
+
+    // A render error inside the panel shows the stock strand for the rest of the session.
+    function PanelBoundary(props) {
+      React.Component.call(this, props);
+      this.state = { e: 0 };
+    }
+    PanelBoundary.prototype = root.Object.create(React.Component.prototype);
+    PanelBoundary.prototype.constructor = PanelBoundary;
+    PanelBoundary.getDerivedStateFromError = function () {
+      return { e: 1 };
+    };
+    PanelBoundary.prototype.componentDidCatch = function (err) {
+      ccLog(
+        'panel error, stock cards shown: ' +
+          errorText(err) +
+          (err && err.stack ? ' | ' + String(err.stack).slice(0, 200) : '')
+      );
+      try {
+        this.props.onError();
+      } catch (e) {}
+    };
+    PanelBoundary.prototype.render = function () {
+      return this.state.e ? null : this.props.children;
+    };
+
+    // The panel: the hub's placed custom grid widgets (ccWidgets, in hub order and at
+    // their placed sizes; all of them at their config.json sizes until the hub has
+    // published its layout once), drawn by the hub's own tiles from __wh_widgets and
+    // packed like the hub grid, into columns of 3 cells (DEFAULT 1 cell, LARGE 2, FULL
+    // 3, XL two full columns). The space is 1836 x 520, so 3 columns fit; widgets past
+    // that are left out (logged). Bottom-aligned, like the cards. Without the hub's
+    // stock frame the tiles draw their own mat and Options menu.
+    var CELLS = { 1: 1, 2: 2, 3: 3, 6: 3 },
+      MAX_COLS = 3,
+      ccLayoutSig = null;
+    function ccSource() {
+      var placed = wh.__hubSettings.ccWidgets,
+        list = [];
+      if (root.Array.isArray(placed)) {
+        for (var i = 0; i < placed.length; i++)
+          if (root.Array.isArray(placed[i])) list.push({ id: placed[i][0], size: placed[i][1] });
+        return list;
+      }
+      var order = root.__wh_order || [];
+      for (var j = 0; j < order.length; j++)
+        list.push({ id: order[j], size: ((root.__wh_cfgs && root.__wh_cfgs[order[j]]) || {}).size });
+      return list;
+    }
+    function ccLayout() {
+      var source = ccSource(),
+        cols = [],
+        col = null,
+        dropped = [];
+      for (var i = 0; i < source.length; i++) {
+        var id = source[i].id,
+          size = CELLS[source[i].size] ? source[i].size : 1,
+          cells = CELLS[size],
+          span = size === 6 ? 2 : 1;
+        if (!root.__wh_widgets[id]) continue;
+        if (!col || col.used + cells > 3 || span > 1) {
+          if (cols.length + span > MAX_COLS) {
+            dropped.push(id);
+            continue;
+          }
+          col = { used: 0, items: [], span: span };
+          cols.push(col);
+          if (span > 1) cols.push({ used: 3, items: [], span: 0 }); // the XL's second column
+        }
+        col.items.push({ id: id, size: size });
+        col.used += cells;
+        if (span > 1) col = null;
+      }
+      var sig = root.JSON.stringify(source);
+      if (sig !== ccLayoutSig) {
+        ccLayoutSig = sig;
+        var names = [];
+        for (var c = 0; c < cols.length; c++)
+          if (cols[c].span)
+            names.push(
+              cols[c].items
+                .map(function (item) {
+                  return item.id;
+                })
+                .join('+')
+            );
+        ccLog(
+          'panel: ' +
+            (names.join(' | ') || 'no grid widgets') +
+            (dropped.length ? '; left out (no room): ' + dropped.join(', ') : '')
+        );
+      }
+      // The id at the bottom of each column: Down there moves focus to the bar.
+      var bottoms = {};
+      for (var b = 0; b < cols.length; b++)
+        if (cols[b].items.length) bottoms[cols[b].items[cols[b].items.length - 1].id] = 1;
+      return { cols: cols, bottoms: bottoms };
+    }
+    function Panel(props) {
+      var layout = props.layout,
+        loggedRef = React.useRef(false),
+        columns = [];
+      for (var c = 0; c < layout.cols.length; c++) {
+        var col = layout.cols[c];
+        if (!col.span) continue;
+        var tiles = [];
+        for (var t = 0; t < col.items.length; t++) {
+          var item = col.items[t];
+          tiles.push(
+            createElement(
+              View,
+              { key: item.id, style: t ? { marginTop: TILE.WIDGET_SPACING } : null },
+              createElement(root.__wh_widgets[item.id], {
+                size: item.size,
+                editing: false,
+                focusable: true,
+              })
+            )
+          );
+        }
+        columns.push(
+          createElement(
+            View,
+            {
+              key: 'col' + c,
+              style: {
+                width: col.span > 1 ? TILE.XL_WIDTH : TILE.WIDGET_WIDTH,
+                height: TILE.WIDGET_HEIGHT * 3 + TILE.WIDGET_SPACING * 2,
+                marginRight: TILE.WIDGET_SPACING,
+              },
+            },
+            tiles
+          )
+        );
+      }
+      return createElement(
+        View,
+        {
+          style: root.Object.assign(
+            { flexDirection: 'row', alignItems: 'flex-end', opacity: props.hidden ? 0 : 1 },
+            FILL
+          ),
+          onLayout: function (e) {
+            if (loggedRef.current) return;
+            loggedRef.current = true;
+            var l = e && e.nativeEvent && e.nativeEvent.layout;
+            ccLog('panel layout ' + (l ? l.x + ',' + l.y + ' ' + l.width + 'x' + l.height : '?'));
+          },
+        },
+        columns
+      );
+    }
+
+    function makeStrand(Orig) {
+      function CcStrand(props) {
+        var modeState = React.useState(ccMode),
+          mode = modeState[0],
+          setMode = modeState[1],
+          brokenState = React.useState(ccBroken),
+          broken = brokenState[0],
+          setBroken = brokenState[1],
+          forcedRef = React.useRef(false),
+          bump = React.useState(0)[1],
+          layout = ccLayout(),
+          forced =
+            broken || !!props.isCardSelected || !!props.isGen2VRMode || !layout.cols.length,
+          showPanel = mode === 'widgets' && !forced,
+          stateRef = React.useRef(null);
+        // For the key observer: whether the panel shows, its bottom tiles, the bar.
+        stateRef.current = { showPanel: showPanel, bottoms: layout.bottoms, toBar: props.moveFocusToFCBar };
+        forcedRef.current = forced;
+        // isAppVisible (the root scene's AppVisibilityContext) turns false first when the
+        // Control Center closes, ~300 ms before its willDeactivate tasks: the panel goes
+        // transparent then, with the stock cards (widgets stay mounted).
+        var appVisible = props.isAppVisible !== false;
+        React.useEffect(function () {
+          function update() {
+            setMode(ccMode);
+            bump(function (n) {
+              return n + 1;
+            });
+          }
+          ccListeners.push(update);
+          update();
+          return function () {
+            var i = ccListeners.indexOf(update);
+            if (i >= 0) ccListeners.splice(i, 1);
+          };
+        }, []);
+        React.useEffect(function () {
+          if (!ccStylesLogged) {
+            ccStylesLogged = true;
+            var styles = props.styles || {};
+            ccLog('strand styles: ' + root.Object.keys(styles).join(','));
+            ccLog('actionCarouselContainer ' + json(styles.actionCarouselContainer));
+            ccLog('actionCarousel ' + json(styles.actionCarousel));
+          }
+          var observer = vendor && vendor.KeyEventObserverPS;
+          if (!observer || typeof observer.addEventListener !== 'function') {
+            ccLog('no KeyEventObserverPS: L2 / R2 switch off');
+            return;
+          }
+          var subscription = observer.addEventListener('onKeyDown', function (e) {
+            if (!e || !ccVisible()) return;
+            // Down on a column's bottom tile (not entered: an entered tile owns the
+            // arrows) moves focus to the function-control bar, as the stock strand does.
+            if (e.keyType === 'Down') {
+              var st = stateRef.current;
+              if (st && st.showPanel && !root.__wh_lock && st.bottoms[root.__wh_focusId] && typeof st.toBar === 'function') {
+                try {
+                  st.toBar();
+                } catch (x) {}
+              }
+              return;
+            }
+            if ((e.keyType !== 'L2' && e.keyType !== 'R2') || e.keyEventType === 'Repeat') return;
+            if (forcedRef.current) return;
+            ccMode = ccMode === 'widgets' ? 'stock' : 'widgets';
+            setMode(ccMode);
+            ccMark(ccMode === 'widgets' ? 1 : 0);
+            wh.playSound('move');
+            ccLog('switched to ' + (ccMode === 'widgets' ? 'widgets' : 'stock cards'));
+          });
+          return function () {
+            try {
+              if (subscription && typeof subscription.remove === 'function') subscription.remove();
+            } catch (x) {}
+          };
+        }, []);
+        return createElement(
+          React.Fragment,
+          null,
+          showPanel ? null : createElement(View, { style: STOCK }, createElement(Orig, props)),
+          showPanel
+            ? createElement(
+                PanelBoundary,
+                {
+                  onError: function () {
+                    ccBroken = true;
+                    setBroken(true);
+                  },
+                },
+                createElement(Panel, { layout: layout, hidden: !appVisible })
+              )
+            : null
+        );
+      }
+      CcStrand.__wh_cc = 1;
+      return CcStrand;
+    }
+
+    function step() {
+      var ex = findStrand();
+      if (!ex) {
         if (++tries < 40) root.setTimeout(step, 500);
-        else send('no require captured after 20 s');
         return;
       }
-      var desc = [];
-      for (var i = 0; i < reqs.length; i++) {
-        var n = root.Object.keys(reqs[i].m || {}).length;
-        desc.push(
-          '#' + i + ' entry ' + reqs[i].s + ' ' + n + ' factories' +
-            (reqs[i] === root.base_dll ? ' =base_dll' : '') +
-            (root.__whRequire && reqs[i] === root.__whRequire ? ' =__whRequire' : '')
-        );
-        if (!req || n > root.Object.keys(req.m || {}).length) req = reqs[i];
+      if (ex.default.__wh_cc) return;
+      strandEx = ex;
+      ccInit();
+      var guard = null,
+        pending = 2;
+      function go() {
+        if (--pending) return;
+        if (guard && guard.open === 1) {
+          ccLog('panel off this session: ShellUI stopped while the panel was open last time');
+          ccMark(0);
+          return;
+        }
+        ccMode = ccDefault();
+        swap();
       }
-      sendList('captured ' + reqs.length + ':', desc);
-      var url = '',
-        apps = '';
+      ccRefresh(go);
       try {
-        url = String(vendor.LinkingPS.initialURL);
-      } catch (e) {}
+        root
+          .fetch(GUARD_URL + 'get?w=.cc')
+          .then(function (response) {
+            return response.json();
+          })
+          .then(function (saved) {
+            guard = saved;
+            go();
+          }, go);
+      } catch (e) {
+        go();
+      }
+    }
+    function swap() {
+      if (swapped) return;
       try {
-        apps = vendor.AppRegistry.getAppKeys().join(',');
+        strandEx.default = makeStrand(strandEx.default);
+        swapped = true;
+        ccLog('card strand swapped: ' + (ccDefault() === 'stock' ? 'stock cards' : 'widgets') + ' first, L2 / R2 switch');
+      } catch (e) {
+        ccLog('card strand not swapped: ' + errorText(e));
+        return;
+      }
+      ccErrHook();
+      ccBackGuard();
+    }
+    // Once the strand is found (this is the Control Center runtime).
+    function ccInit() {
+      // From here this runtime's loader log lines go out too, tagged [cc]. The queue
+      // so far holds this runtime's copy of the boot lines (widgets loaded, ...): drop it.
+      root.__wh_iscc = 1;
+      logQueue.length = 0;
+      if (root.__wh_lp === -1)
+        try {
+          root.__wh_lp = root.setInterval(flushLogQueue, 400);
+        } catch (e) {}
+      // Widgets read hubVisible / hubFocused: both follow the Control Center's open state.
+      setHubState('visible', ccVisible());
+      setHubState('appActive', ccVisible());
+      try {
+        vendor.AppState.addEventListener('change', function (state) {
+          root.clearTimeout(closeTimer);
+          root.clearTimeout(resetTimer);
+          setHubState('visible', state === 'active');
+          setHubState('appActive', state === 'active');
+          if (state === 'active') {
+            openedAt = Date.now();
+            if (swapped && ccMode === 'widgets' && !ccBroken) ccMark(1);
+            return;
+          }
+          closedAt = Date.now();
+          // Every open starts with the default view: reset once the close is over, so
+          // the stock strand never mounts or unmounts mid-close.
+          resetTimer = root.setTimeout(function () {
+            if (ccVisible() || ccMode === ccDefault()) return;
+            ccMode = ccDefault();
+            ccNotify();
+          }, 1000);
+          // A blip (the hub reload after an install activates the Control Center for
+          // a moment) clears at once; a real close after 3 s.
+          if (Date.now() - openedAt < 1500) return ccMark(0);
+          closeTimer = root.setTimeout(function () {
+            if (!ccVisible()) ccMark(0);
+          }, 3000);
+        });
+      } catch (e) {
+        ccLog('crash guard off: ' + errorText(e));
+      }
+      // Keep the settings current while closed (not while open or just closed: the view
+      // never changes under the user or mid-close).
+      try {
+        root.setInterval(function () {
+          if (ccVisible() || Date.now() - closedAt < 1500) return;
+          var before = root.JSON.stringify([wh.__hubSettings.cc, wh.__hubSettings.ccWidgets]);
+          ccRefresh(function () {
+            if (ccVisible()) return;
+            var after = root.JSON.stringify([wh.__hubSettings.cc, wh.__hubSettings.ccWidgets]);
+            if (after === before && ccMode === ccDefault()) return;
+            ccMode = ccDefault();
+            ccNotify();
+          });
+        }, 3000);
       } catch (e) {}
-      send(
-        'require ok: ' +
-          root.Object.keys(req.m || {}).length +
-          ' factories, entry ' +
-          req.s +
-          ', url ' +
-          url +
-          ', apps ' +
-          apps
-      );
-      scan('t+' + tries * 0.5 + 's');
-      root.setTimeout(function () {
-        scan('t+30s');
-      }, 30000);
+    }
+    // Log uncaught JS errors in the Control Center runtime (wh.__errHook is the hub's).
+    // The Control Center's own handler is installed at its boot, before this runs, and
+    // still gets every error; a fatal one 2.5 s later so the log line goes out first.
+    function ccErrHook() {
+      try {
+        var ErrorUtils = root.ErrorUtils;
+        if (!ErrorUtils || typeof ErrorUtils.setGlobalHandler !== 'function') return;
+        var previousHandler =
+          typeof ErrorUtils.getGlobalHandler === 'function' ? ErrorUtils.getGlobalHandler() : null;
+        ErrorUtils.setGlobalHandler(function (e, fatal) {
+          ccLog(
+            'JS ' +
+              (fatal ? 'FATAL' : 'error') +
+              ': ' +
+              errorText(e) +
+              (e && e.stack ? ' | ' + String(e.stack).slice(0, 300) : '')
+          );
+          if (fatal && previousHandler) {
+            try {
+              root.setTimeout(function () {
+                previousHandler(e, fatal);
+              }, 2500);
+              return;
+            } catch (z) {}
+          }
+          if (previousHandler) previousHandler(e, fatal);
+        });
+      } catch (e) {
+        ccLog('error hook failed: ' + errorText(e));
+      }
     }
     try {
       root.setTimeout(step, 1000);
@@ -2747,6 +3242,29 @@
         setMode(value);
         wh.__setHubSetting('telemetry', value);
         wh.__telemetryApply(value);
+      },
+    });
+  }
+  // Welcome Hub Settings > Control Center: the view the PS button's Control Center
+  // starts with (see the Control Center section).
+  function ControlCenterRow() {
+    var state = React.useState(wh.__hubSettings.cc === 'stock' ? 'stock' : 'widgets'),
+      mode = state[0],
+      setMode = state[1];
+    return createElement(wh.MenuListItemPS.Dropdown, {
+      label: 'Control Center',
+      description:
+        mode === 'stock'
+          ? 'Starts with the stock cards; L2 / R2 shows your placed custom widgets.'
+          : 'Starts with your placed custom widgets; L2 / R2 shows the stock cards.',
+      value: mode,
+      items: hubPickerItems([
+        ['Widgets', 'widgets'],
+        ['Cards', 'stock'],
+      ]),
+      onValueChange: function (value) {
+        setMode(value);
+        wh.__setHubSetting('cc', value);
       },
     });
   }
@@ -2828,6 +3346,7 @@
       return [
         createElement(WidgetStoreRow, { key: 'whStore' }),
         createElement(ReloadHubRow, { key: 'whReload' }),
+        createElement(ControlCenterRow, { key: 'whCc' }),
         createElement(TelemetryRow, { key: 'whTelemetry' }),
         createElement(WidgetDataRow, { key: 'whData' }),
       ];
@@ -2846,7 +3365,7 @@
           ScRows.__wh = 1;
           scRow['default'] = ScRows;
           if (scRow['default'] === ScRows) {
-            logLine('settings rows added above Showcase (Reload, Telemetry, Widget data)');
+            logLine('settings rows added above Showcase (Reload, Control Center, Telemetry, Widget data)');
             return;
           }
         } else if (ScStock && ScStock.__wh) {
@@ -2874,7 +3393,7 @@
       Rows.__wh = 1;
       row['default'] = Rows;
       if (row['default'] !== Rows) throw new Error('row is read-only');
-      logLine('settings rows added (Reload, Telemetry, Widget data)');
+      logLine('settings rows added (Reload, Control Center, Telemetry, Widget data)');
     } catch (e) {
       logLine('settings rows not added: ' + errorText(e), 0, 1);
     }
@@ -3360,6 +3879,44 @@
     }
     return restored ? { json: root.JSON.stringify(stored), count: restored } : null;
   };
+  // The Control Center panel mirrors the hub: our grid widgets placed in the custom
+  // layout, in its order (column by column), at their placed sizes. Kept in the hub
+  // settings as ccWidgets [[id, size], ...] (no custom layout: none placed).
+  wh.__publishCcLayout = function (layoutJson) {
+    var list = [];
+    try {
+      var templates = layoutJson ? root.JSON.parse(layoutJson) : null,
+        cols = templates && root.Array.isArray(templates.custom) ? templates.custom : [],
+        seen = {};
+      for (var c = 0; c < cols.length; c++) {
+        var col = root.Array.isArray(cols[c]) ? cols[c] : [];
+        for (var r = 0; r < col.length; r++) {
+          var id = col[r];
+          if (!id || seen[id] || !root.__wh_cfgs[id] || wh.__isMini(root.__wh_cfgs[id].size)) continue;
+          seen[id] = 1;
+          var cells = 1;
+          while (col[r + cells] === id) cells++;
+          var next = cols[c + 1];
+          var xl =
+            cells === 3 && root.Array.isArray(next) && next[0] === id && next[1] === id && next[2] === id;
+          list.push([id, xl ? 6 : cells]);
+        }
+      }
+    } catch (e) {
+      logLine('Control Center layout not read: ' + errorText(e), 0, 1);
+      return;
+    }
+    if (root.JSON.stringify(list) === root.JSON.stringify(wh.__hubSettings.ccWidgets)) return;
+    wh.__setHubSetting('ccWidgets', list);
+    logLine(
+      'Control Center widgets: ' +
+        (list
+          .map(function (item) {
+            return item[0];
+          })
+          .join(', ') || 'none placed')
+    );
+  };
   wh.__layoutBackup = function () {
     var storage = vendor && vendor.AsyncStorage;
     if (!storage || typeof storage.multiGet !== 'function' || typeof storage.setItem !== 'function') {
@@ -3374,6 +3931,7 @@
     try {
       storage.setItem = function (key, value) {
         var result = setItem.apply(this, arguments);
+        if (key === HUB_LAYOUT_KEY) wh.__publishCcLayout(value);
         if (key === HUB_LAYOUT_KEY)
           try {
             root.Promise.resolve(setItem.call(storage, WH_LAYOUT_BACKUP, value)).then(function () {
@@ -3410,7 +3968,10 @@
           for (var i = 0; root.Array.isArray(pairs) && i < pairs.length; i++)
             if (pairs[i] && pairs[i][0] === HUB_LAYOUT_KEY) at = i;
           var stored = at >= 0 ? pairs[at][1] : null;
-          if (!stored) return pairs;
+          if (!stored) {
+            wh.__publishCcLayout(null);
+            return pairs;
+          }
           return root.Promise.resolve(multiGet.call(storage, [WH_LAYOUT_BACKUP])).then(
             function (backupPairs) {
               var backup = backupPairs && backupPairs[0] && backupPairs[0][1];
@@ -3419,6 +3980,7 @@
                   // First run with this feature: start the backup from the saved layout.
                   setItem.call(storage, WH_LAYOUT_BACKUP, stored);
                   logLine('layout backup started from the saved layout');
+                  wh.__publishCcLayout(stored);
                   return pairs;
                 }
                 var change = wh.__restoreLayout(stored, backup);
@@ -3426,6 +3988,7 @@
                   pairs[at] = [HUB_LAYOUT_KEY, change.json];
                   logLine('layout: restored ' + change.count + ' custom widget placement(s) from the backup');
                 }
+                wh.__publishCcLayout(pairs[at][1]);
               } catch (e) {
                 logLine('layout restore failed: ' + errorText(e), 0, 1);
               }

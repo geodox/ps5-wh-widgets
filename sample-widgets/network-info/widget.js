@@ -25,8 +25,11 @@
     error: { fontSize: F.Size3XSmall, opacity: 0.6, marginTop: 12 }
   });
 
+  // wh.NativeModules works in every runtime (the hub and the Control Center); the
+  // hub's own require is the fallback for loaders that do not export it.
   function getNativeModules() {
     try {
+      if (wh.NativeModules) return wh.NativeModules;
       var req = globalThis.__whRequire;
       if (typeof req !== 'function') return null;
       var rn = req(1);

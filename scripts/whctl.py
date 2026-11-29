@@ -133,6 +133,15 @@ def _reload(timeout=30):
     mapped. Returns the new pid (or None)."""
     old = _dbg(20).find_pid("SceShellUI")
     print(f"old ShellUI pid={old}")
+    # A deliberate kill is not a crash: clear the Control Center panel's crash guard
+    # (.cc.json, see loader.js) so the respawned ShellUI keeps the panel.
+    try:
+        f = _ftp()
+        try: f.delete("/data/wh-widgets/.cc.json")
+        except ftplib.all_errors: pass
+        f.quit()
+    except Exception:
+        pass
     _, reply = send_elf(KILL_ELF)
     for ln in reply.splitlines():
         if "[whk]" in ln: print(" ", ln.strip())

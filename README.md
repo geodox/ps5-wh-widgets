@@ -115,6 +115,18 @@ It only reads from the console and writes `hub_fw<NNNN>_<hash>.hbc` on your PC. 
 - Supports controller navigation, focusable buttons, and native Hub interaction.
 - Records detailed installation failures to support troubleshooting.
 
+### Control Center Widgets
+
+Press the PS button and your widgets appear in the Control Center, in the card space above the function bar. The Control Center keeps running during a game, so this is how you see widgets in-game.
+
+- The panel shows the custom widgets you placed on the Welcome Hub, in the same order and sizes (up to three columns).
+- **L2 / R2** switches between your widgets and the stock action cards. A selected card or VR mode always shows the stock cards.
+- **Welcome Hub Settings → Control Center** picks the view each open starts with: **Widgets** (default) or **Stock**.
+- Down from the bottom tile moves to the function bar; Back from an entered tile leaves the tile instead of closing the Control Center.
+- If ShellUI ever restarts while the panel is open, the next start shows the stock cards once, so a crash cannot repeat right away.
+
+Verified on 13.20. Other firmwares are untested; on any problem, switch the setting to **Stock**.
+
 ## 🔄 Applying Widget Changes
 
 Widget folders are watched while the payload is resident: a `config.json` or `widget.js` change is noticed within a second and, once it has been stable for five seconds, rebuilt into a fresh prelude, swapped into the running shell, and **automatically applied by reloading the embedded Welcome Hub** — no sign-out, no payload reload, no shell restart.
@@ -207,6 +219,7 @@ Thanks to everyone who provided stock hub dumps and on-console testing:
 
 - **[@pm5krj](https://github.com/pm5krj)**
 - **[@TRIPSLORD](https://github.com/TRIPSLORD)**
+- **[@StefanF1047](https://github.com/StefanF1047)**
 
 This is an independent, unofficial community homebrew project. It is not affiliated with or endorsed by Sony Interactive Entertainment or PlayStation.
 

@@ -26,6 +26,7 @@
 | `TextInput` | a text field with the system keyboard, for pages, see [pages](pages.md#text-input) |
 | `List`, `MenuListItemPS`, `SeparatorPS`, `Picker` | the stock scrolling list, Settings-style rows and native separator, for pages, see [pages](pages.md#lists) |
 | `ButtonPS`, `Switch`, `Slider`, `CheckBox`, `Modal` | PS-native controls lazily forwarded from `vendor` (`ButtonPS` wraps `vendor.Button` so `wh.Button` keeps controller keys) |
+| `NativeModules` | the vendor `NativeModules` (ShellUI's native modules), the same in the hub and the Control Center; prefer it to reaching into the hub's own modules |
 | `ProgressBarPS`, `TabViewPS`, `TagPS`, `PlatformTagPS`, `SectionHeaderPS`, `GridListViewPS`, `PopupMenuPS`, `TooltipPS`, `PopupHintPS`, `ParagraphPS`, `BulletParagraphPS`, `TextListPanelPS`, `SystemSoundPS`, `StyleManagerPS`, `StyleManagerContextPS`, `WebViewPS`, `VideoPS` | additional PS-native vendor UI components and helpers, lazily forwarded on first access (guard for `undefined` on older firmwares) |
 | `config` | your parsed `config.json` |
 
@@ -161,6 +162,22 @@ pausing for games.
 
 A page reads the same state with `wh.useHubState()`. On a page `visible` is false
 (the page covers the tiles), so a page uses `focused`.
+
+## Control Center
+
+The Control Center (PS button) shows the grid widgets the user placed on the hub,
+in a second copy that runs in the Control Center's own runtime. That runtime keeps
+going during a game. The same `widget.js` runs there with these differences:
+
+- `hubVisible` and `hubFocused` are both true only while the Control Center is open.
+  The polling pattern above pauses the widget whenever it is closed.
+- `openPage` is `undefined`: the Control Center has no pages.
+- The hub's own modules are not there. Use `wh.NativeModules` and the other `wh.*`
+  exports, not `globalThis.__whRequire`.
+- `Text` throws for a `fontSize` that is not a `wh.FontSizePS` value.
+- MINI widgets are not shown.
+
+Settings (`props.settings`) come from the payload, so both copies see the same values.
 
 ## Storage
 
