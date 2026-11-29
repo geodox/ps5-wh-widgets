@@ -121,11 +121,11 @@ Press the PS button and your widgets appear in the Control Center, in the card s
 
 - The panel shows the custom widgets you placed on the Welcome Hub, in the same order and sizes (up to three columns).
 - **L2 / R2** switches between your widgets and the stock action cards. A selected card or VR mode always shows the stock cards.
-- **Welcome Hub Settings → Control Center** picks the view each open starts with: **Widgets** (default) or **Stock**.
+- **Welcome Hub Settings → Control Center** picks the view each open starts with: **Widgets** (default) or **Cards**.
 - Down from the bottom tile moves to the function bar; Back from an entered tile leaves the tile instead of closing the Control Center.
 - If ShellUI ever restarts while the panel is open, the next start shows the stock cards once, so a crash cannot repeat right away.
 
-Verified on 13.20. Other firmwares are untested; on any problem, switch the setting to **Stock**.
+Verified on 13.20. Other firmwares are untested; on any problem, switch the setting to **Cards**.
 
 ## 🔄 Applying Widget Changes
 

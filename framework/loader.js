@@ -65,11 +65,13 @@
       finish(0, e);
     }
   }
-  // Hex-encode text for a query string (UTF-8 for non-ASCII), capped at 400 bytes.
-  function hexEncode(text) {
-    var out = '';
+  // Hex-encode text for a query string (UTF-8 for non-ASCII), capped at maxBytes
+  // (default 400).
+  function hexEncode(text, maxBytes) {
+    var out = '',
+      cap = (maxBytes || 400) * 2;
     text = String(text);
-    for (var i = 0; i < text.length && out.length < 800; i++) {
+    for (var i = 0; i < text.length && out.length < cap; i++) {
       var code = text.charCodeAt(i);
       if (code < 128) out += (code < 16 ? '0' : '') + code.toString(16);
       else {
@@ -81,6 +83,13 @@
       }
     }
     return out;
+  }
+  // A settings object as hex for /__wset, or null when it is too big. The payload
+  // reads requests into 2 KB, so a cut-off copy would be saved as broken JSON.
+  var SETTINGS_MAX = 700;
+  function settingsHex(value) {
+    var hex = hexEncode(root.JSON.stringify(value), SETTINGS_MAX + 1);
+    return hex.length > SETTINGS_MAX * 2 ? null : hex;
   }
   // Queue one log line. `widgetId` tags it with a widget; `fatal` marks a load failure.
   function logLine(message, widgetId, fatal) {
@@ -123,16 +132,21 @@
           return undefined;
         },
         set: function (value) {
+          // `Function.prototype.s = x` itself: keep it non-enumerable, as a plain
+          // assignment there would be, and stop capturing.
+          var proto = this === root.Function.prototype;
           try {
             root.Object.defineProperty(this, 's', {
               value: value,
               writable: true,
-              enumerable: true,
+              enumerable: !proto,
               configurable: true,
             });
           } catch (e) {}
+          if (proto) return;
           try {
-            if (typeof this === 'function' && this.m && this.c && this.d)
+            if (typeof this === 'function' && this.m && typeof this.m === 'object' && this.c &&
+                typeof this.c === 'object' && typeof this.d === 'function')
               (root.__wh_appreqs || (root.__wh_appreqs = [])).push(this);
           } catch (e) {}
         },
@@ -1905,13 +1919,10 @@
       React.useEffect(
         function () {
           if (!settingsLoadedRef.current || !(cfg.settings && cfg.settings.length)) return;
+          var hex = settingsHex(settings);
+          if (!hex) return logLine('settings not saved: over ' + SETTINGS_MAX + ' bytes', id, 1);
           try {
-            root.fetch(
-              'http://127.0.0.1:8098/__wset?w=' +
-                id +
-                '&h=' +
-                hexEncode(root.JSON.stringify(settings))
-            );
+            root.fetch('http://127.0.0.1:8098/__wset?w=' + id + '&h=' + hex);
           } catch (e) {}
         },
         [settings]
@@ -2637,10 +2648,10 @@
   // so the first save never drops the saved settings. null: loading; undefined: loaded.
   var hubPending = null;
   function saveHubSettings() {
+    var hex = settingsHex(wh.__hubSettings);
+    if (!hex) return logLine('hub settings not saved: over ' + SETTINGS_MAX + ' bytes', 0, 1);
     try {
-      root.fetch(
-        'http://127.0.0.1:8098/__wset?w=.hub&h=' + hexEncode(root.JSON.stringify(wh.__hubSettings))
-      );
+      root.fetch('http://127.0.0.1:8098/__wset?w=.hub&h=' + hex);
     } catch (e) {
       logLine('hub settings not saved: ' + errorText(e), 0, 1);
     }
@@ -2702,6 +2713,7 @@
       STOCK = { flexGrow: 1, flexShrink: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'flex-end' },
       GUARD_URL = 'http://127.0.0.1:8098/__w',
       ccMarked = -1,
+      panelOn = false, // the last CcStrand render showed the panel (not the stock cards)
       openedAt = 0,
       closedAt = 0,
       closeTimer = null,
@@ -2787,23 +2799,31 @@
         }
       }
       if (!life) return ccLog('Back guard off: LifeCycle not found');
-      var exitApp = life.exitApp;
-      life.exitApp = function () {
-        if (root.__wh_lock && typeof root.__wh_exit === 'function') {
-          try {
-            root.__wh_exit();
-          } catch (e) {}
-          return;
-        }
-        return exitApp.apply(this, arguments);
-      };
-      var sound = vendor && vendor.SystemSoundPS;
-      if (sound && typeof sound.playByID === 'function') {
-        var playByID = sound.playByID;
-        sound.playByID = function (soundId) {
-          if (soundId === 'psfx_close_control_center' && root.__wh_lock) return;
-          return playByID.apply(this, arguments);
+      try {
+        var exitApp = life.exitApp;
+        life.exitApp = function () {
+          if (root.__wh_lock && typeof root.__wh_exit === 'function') {
+            try {
+              root.__wh_exit();
+            } catch (e) {}
+            return;
+          }
+          return exitApp.apply(this, arguments);
         };
+      } catch (e) {
+        return ccLog('Back guard off: ' + errorText(e));
+      }
+      try {
+        var sound = vendor && vendor.SystemSoundPS;
+        if (sound && typeof sound.playByID === 'function') {
+          var playByID = sound.playByID;
+          sound.playByID = function (soundId) {
+            if (soundId === 'psfx_close_control_center' && root.__wh_lock) return;
+            return playByID.apply(this, arguments);
+          };
+        }
+      } catch (e) {
+        ccLog('close sound not muted for entered tiles: ' + errorText(e));
       }
     }
     function findStrand() {
@@ -2878,7 +2898,7 @@
           size = CELLS[source[i].size] ? source[i].size : 1,
           cells = CELLS[size],
           span = size === 6 ? 2 : 1;
-        if (!root.__wh_widgets[id]) continue;
+        if (!root.__wh_widgets[id] || wh.__isMini(((root.__wh_cfgs && root.__wh_cfgs[id]) || {}).size)) continue;
         if (!col || col.used + cells > 3 || span > 1) {
           if (cols.length + span > MAX_COLS) {
             dropped.push(id);
@@ -2990,6 +3010,7 @@
         // For the key observer: whether the panel shows, its bottom tiles, the bar.
         stateRef.current = { showPanel: showPanel, bottoms: layout.bottoms, toBar: props.moveFocusToFCBar };
         forcedRef.current = forced;
+        panelOn = showPanel;
         // isAppVisible (the root scene's AppVisibilityContext) turns false first when the
         // Control Center closes, ~300 ms before its willDeactivate tasks: the panel goes
         // transparent then, with the stock cards (widgets stay mounted).
@@ -3016,12 +3037,21 @@
             ccLog('actionCarouselContainer ' + json(styles.actionCarouselContainer));
             ccLog('actionCarousel ' + json(styles.actionCarousel));
           }
-          var observer = vendor && vendor.KeyEventObserverPS;
+          var observer = null,
+            subscription = null;
+          try {
+            observer = vendor && vendor.KeyEventObserverPS;
+          } catch (x) {}
           if (!observer || typeof observer.addEventListener !== 'function') {
             ccLog('no KeyEventObserverPS: L2 / R2 switch off');
             return;
           }
-          var subscription = observer.addEventListener('onKeyDown', function (e) {
+          try {
+            subscription = observer.addEventListener('onKeyDown', onKey);
+          } catch (x) {
+            ccLog('L2 / R2 switch off: ' + errorText(x));
+          }
+          function onKey(e) {
             if (!e || !ccVisible()) return;
             // Down on a column's bottom tile (not entered: an entered tile owns the
             // arrows) moves focus to the function-control bar, as the stock strand does.
@@ -3035,13 +3065,14 @@
               return;
             }
             if ((e.keyType !== 'L2' && e.keyType !== 'R2') || e.keyEventType === 'Repeat') return;
-            if (forcedRef.current) return;
+            // An entered tile owns its keys; switching would unmount it under the user.
+            if (forcedRef.current || root.__wh_lock) return;
             ccMode = ccMode === 'widgets' ? 'stock' : 'widgets';
             setMode(ccMode);
             ccMark(ccMode === 'widgets' ? 1 : 0);
             wh.playSound('move');
             ccLog('switched to ' + (ccMode === 'widgets' ? 'widgets' : 'stock cards'));
-          });
+          }
           return function () {
             try {
               if (subscription && typeof subscription.remove === 'function') subscription.remove();
@@ -3070,12 +3101,22 @@
       return CcStrand;
     }
 
+    // The require capture is only for this search: once it is over, take the `s`
+    // setter off Function.prototype (the next loader run in this runtime re-adds it).
+    function reqHookOff() {
+      try {
+        delete root.Function.prototype.s;
+      } catch (e) {}
+      root.__wh_reqhook = 0;
+    }
     function step() {
       var ex = findStrand();
       if (!ex) {
         if (++tries < 40) root.setTimeout(step, 500);
+        else reqHookOff();
         return;
       }
+      reqHookOff();
       if (ex.default.__wh_cc) return;
       strandEx = ex;
       ccInit();
@@ -3116,6 +3157,7 @@
         ccLog('card strand not swapped: ' + errorText(e));
         return;
       }
+      ccWatch();
       ccErrHook();
       ccBackGuard();
     }
@@ -3129,6 +3171,11 @@
         try {
           root.__wh_lp = root.setInterval(flushLogQueue, 400);
         } catch (e) {}
+    }
+    // Once the strand is swapped: open / close tracking and the settings poll. Not
+    // before, so a session whose crash guard skipped the swap never touches .cc.json
+    // again or polls for nothing.
+    function ccWatch() {
       // Widgets read hubVisible / hubFocused: both follow the Control Center's open state.
       setHubState('visible', ccVisible());
       setHubState('appActive', ccVisible());
@@ -3140,7 +3187,7 @@
           setHubState('appActive', state === 'active');
           if (state === 'active') {
             openedAt = Date.now();
-            if (swapped && ccMode === 'widgets' && !ccBroken) ccMark(1);
+            if (swapped && panelOn) ccMark(1);
             return;
           }
           closedAt = Date.now();
@@ -3168,7 +3215,8 @@
           if (ccVisible() || Date.now() - closedAt < 1500) return;
           var before = root.JSON.stringify([wh.__hubSettings.cc, wh.__hubSettings.ccWidgets]);
           ccRefresh(function () {
-            if (ccVisible()) return;
+            // The Control Center may have opened (and closed) during the fetch.
+            if (ccVisible() || Date.now() - closedAt < 1500) return;
             var after = root.JSON.stringify([wh.__hubSettings.cc, wh.__hubSettings.ccWidgets]);
             if (after === before && ccMode === ccDefault()) return;
             ccMode = ccDefault();
@@ -3947,6 +3995,7 @@
         storage.removeItem = function (key) {
           var result = removeItem.apply(this, arguments);
           // The user reset the layout: forget the backup too.
+          if (key === HUB_LAYOUT_KEY) wh.__publishCcLayout(null);
           if (key === HUB_LAYOUT_KEY)
             try {
               root.Promise.resolve(removeItem.call(storage, WH_LAYOUT_BACKUP)).then(null, function () {});
