@@ -1,16 +1,19 @@
 'use strict';
-// Build one bridge delta per supported firmware, plus the table the payload
+// Build one bridge delta per supported hub build, plus the table the payload
 // embeds (framework/build.sh picks these up).
 //
 //   node tools/build_deltas.js [dumps dir] [out dir]     (defaults: dumps out/deltas)
 //
-// Every tools/fidmaps/fw<NNNN>.json is one supported firmware. Its hub dump is
-// found in the dumps dir by the map's source_sha1 (dumps are never committed; see
-// scripts/dump_hub.py). Each bridge is built with that map, turned into a delta
-// and verified byte-exact (make_delta.js). Outputs, in the out dir:
-//   fw<NNNN>.delta   one per firmware
-//   deltas.S         .incbin of every delta (wh_delta_fw<NNNN>_start/_end)
-//   deltas.h         WH_DELTA_TABLE rows + WH_DELTA_FWS, read by framework/bridge.c
+// Every tools/fidmaps/fw<NNNN>.json or fw<NNNN>-<tag>.json is one supported hub
+// build. Consoles on the same firmware can run different Welcome Hub builds, so a
+// firmware may have several maps: the payload chains them in file-name order and
+// the detour uses the one whose size and source hash match the console's hub.
+// Its hub dump is found in the dumps dir by the map's source_sha1 (dumps are never
+// committed; see scripts/dump_hub.py). Each bridge is built with that map, turned
+// into a delta and verified byte-exact (make_delta.js). Outputs, in the out dir:
+//   <map name>.delta  one per map
+//   deltas.S          .incbin of every delta (wh_delta_<i>_start/_end)
+//   deltas.h          WH_DELTA_TABLE rows + WH_DELTA_FWS, read by framework/bridge.c
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -19,6 +22,9 @@ const { makeDelta } = require('./make_delta.js');
 
 const MAPS = path.join(__dirname, 'fidmaps');
 const MIN_CONFIDENCE = 0.9;
+// The detour copies a hub's index within its firmware into the prelude as one
+// digit (framework/install.c), so a firmware has at most 10 hub builds.
+const MAX_PER_FW = 10;
 const [DUMPS = 'dumps', OUT = path.join('out', 'deltas')] = process.argv.slice(2);
 
 const sha1 = b => crypto.createHash('sha1').update(b).digest('hex');
@@ -30,41 +36,49 @@ for (const f of fs.existsSync(DUMPS) ? fs.readdirSync(DUMPS) : []) {
 // Hub module ids the loader may require, as a JS object literal keyed by module
 // name (globalThis.__wh_hubmods). Unresolved or low-confidence modules are left
 // out; the loader treats a missing id as "not available" and falls back.
-function hubMods(map) {
+function hubMods(map, f) {
   const ids = [];
   for (const m of map.modules || []) {
     if (/^[A-Za-z_]\w*$/.test(m.name) && Number.isInteger(m.id) && m.confidence >= MIN_CONFIDENCE) ids.push(`${m.name}:${m.id}`);
-    else console.warn(`fw${map.fw}: module ${m.name} unresolved; the loader will not use it`);
+    else console.warn(`${f}: module ${m.name} unresolved; the loader will not use it`);
   }
   return `{${ids.join(',')}}`;
 }
 
 const rows = [];
 fs.mkdirSync(OUT, { recursive: true });
-for (const f of fs.readdirSync(MAPS).filter(f => /^fw\d{4}\.json$/.test(f)).sort()) {
+const stem = f => f.replace(/\.json$/, '');   // so fw1360.json sorts before fw1360-<tag>.json
+for (const f of fs.readdirSync(MAPS).filter(f => /^fw\d{4}(-[\w.]+)?\.json$/.test(f)).sort((a, b) => (stem(a) < stem(b) ? -1 : 1))) {
   const map = JSON.parse(fs.readFileSync(path.join(MAPS, f), 'utf8'));
   const fw = String(map.fw).padStart(4, '0');
-  if (f !== `fw${fw}.json`) throw new Error(`${f}: map says fw ${map.fw}`);
+  if (!f.startsWith(`fw${fw}.`) && !f.startsWith(`fw${fw}-`)) throw new Error(`${f}: map says fw ${map.fw}`);
   const hub = dumpBySha.get(map.source_sha1);
-  if (!hub) throw new Error(`fw${fw}: no hub dump with sha1 ${map.source_sha1} in ${DUMPS}`);
+  if (!hub) throw new Error(`${f}: no hub dump with sha1 ${map.source_sha1} in ${DUMPS}`);
+  if (rows.some(r => r.sha === map.source_sha1)) throw new Error(`${f}: another map already covers hub ${map.source_sha1}`);
+  if (rows.filter(r => r.fw === fw).length >= MAX_PER_FW) throw new Error(`fw${fw}: more than ${MAX_PER_FW} hub builds`);
   const src = fs.readFileSync(hub);
   const { blob, ops } = makeDelta(src, buildBridge(hub, map, () => {}));
-  fs.writeFileSync(path.join(OUT, `fw${fw}.delta`), blob);
-  rows.push({ fw, mods: hubMods(map) });
-  console.log(`fw${fw}: ${path.basename(hub)} -> fw${fw}.delta ${blob.length} bytes (${ops} ops), verified; modules ${rows[rows.length - 1].mods}`);
+  const name = f.replace(/\.json$/, '.delta');
+  fs.writeFileSync(path.join(OUT, name), blob);
+  rows.push({ fw, name, sha: map.source_sha1, mods: hubMods(map, f) });
+  console.log(`${f}: ${path.basename(hub)} -> ${name} ${blob.length} bytes (${ops} ops), verified; modules ${rows[rows.length - 1].mods}`);
 }
 if (!rows.length) throw new Error(`no maps in ${MAPS}`);
+// A delta left over from a removed map would still be embedded (build.sh copies fw*.delta).
+for (const f of fs.readdirSync(OUT)) if (f.endsWith('.delta') && !rows.some(r => r.name === f)) fs.unlinkSync(path.join(OUT, f));
 
 const label = fw => `${+fw.slice(0, 2)}.${fw.slice(2)}`;
+const fws = [...new Set(rows.map(r => r.fw))];
 fs.writeFileSync(path.join(OUT, 'deltas.S'),
   '/* generated by tools/build_deltas.js -- do not edit */\n.section .rodata\n' +
-  rows.map(r => `.align 16\n.global wh_delta_fw${r.fw}_start\n.global wh_delta_fw${r.fw}_end\n` +
-    `wh_delta_fw${r.fw}_start:\n.incbin "fw${r.fw}.delta"\nwh_delta_fw${r.fw}_end:\n`).join(''));
+  rows.map((r, i) => `.align 16\n.global wh_delta_${i}_start\n.global wh_delta_${i}_end\n` +
+    `wh_delta_${i}_start:\n.incbin "${r.name}"\nwh_delta_${i}_end:\n`).join(''));
 fs.writeFileSync(path.join(OUT, 'deltas.h'),
   '/* generated by tools/build_deltas.js -- do not edit */\n#ifndef WH_DELTAS_H\n#define WH_DELTAS_H\n#include <stdint.h>\n\n' +
-  rows.map(r => `extern const uint8_t wh_delta_fw${r.fw}_start[], wh_delta_fw${r.fw}_end[];\n`).join('') +
-  '\n/* { firmware (kernel fw version >> 16), delta start, delta end,\n *   hub module ids by name (JS object literal for globalThis.__wh_hubmods) } */\n' +
+  rows.map((r, i) => `extern const uint8_t wh_delta_${i}_start[], wh_delta_${i}_end[];   /* ${r.name} */\n`).join('') +
+  '\n/* { firmware (kernel fw version >> 16), delta start, delta end,\n *   hub module ids by name (JS object literal for globalThis.__wh_hubmods) }\n' +
+  ' * One row per hub build, in the order the detour tries a firmware\'s builds. */\n' +
   '#define WH_DELTA_TABLE \\\n' +
-  rows.map(r => `  { 0x${r.fw}, wh_delta_fw${r.fw}_start, wh_delta_fw${r.fw}_end, ${JSON.stringify(r.mods)} }`).join(', \\\n') +
-  '\n\n' + `#define WH_DELTA_FWS "${rows.map(r => label(r.fw)).join(', ')}"\n\n#endif\n`);
-console.log(`wrote ${OUT}/deltas.S, deltas.h (${rows.map(r => label(r.fw)).join(', ')})`);
+  rows.map((r, i) => `  { 0x${r.fw}, wh_delta_${i}_start, wh_delta_${i}_end, ${JSON.stringify(r.mods)} }`).join(', \\\n') +
+  '\n\n' + `#define WH_DELTA_FWS "${fws.map(label).join(', ')}"\n\n#endif\n`);
+console.log(`wrote ${OUT}/deltas.S, deltas.h (${rows.length} hub builds: ${fws.map(label).join(', ')})`);

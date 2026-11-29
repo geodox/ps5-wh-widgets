@@ -13,6 +13,9 @@
 //   [32] 20 B source hash       (HBC header bytes 12..32 of the original; must match)
 //   [56] u64 destination size
 //   [64] u64 mismatch counter   (detour counts hub buffers that failed the checks)
+//   [72] u64 next delta ptr     (0 here; installer chains a firmware's deltas, 0 ends)
+//   [80] u8  selector           (0 here; installer writes the hub's index digit, which
+//                                the detour copies into the prelude on a match)
 //   [96] ops: n x { u64 offset, u64 word }, destination sequential:
 //        word bit63 set: literal, `word & ~bit63` bytes at `offset` in this blob;
 //        word bit62 set: function headers, see below;

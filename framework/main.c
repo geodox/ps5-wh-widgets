@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <ps5/kernel.h>
 #include "bridge.h"
 #include "cave.h"
@@ -31,6 +32,10 @@
 
 int main(void){
   uint32_t fw = kernel_get_fw_version();
+  /* The widgets folder holds the log, the Widget Store's installs and the hub
+   * settings. A console set up only through the Widget Store has never had it
+   * created over FTP, and every write into it would fail. */
+  mkdir(WH_WIDGETS_DIR, 0755);
   wh_flog("installer", "---- WHBridge %s start ----", WH_VERSION);
   const struct wh_bridge* br = wh_bridge_for_fw(fw);
   if (!br) {
@@ -41,8 +46,9 @@ int main(void){
     notify("WHBridge failed: FW %x.%02x not supported yet\nSupported: %s", fw >> 24, (fw >> 16) & 0xff, wh_bridge_fws);
     return 1;
   }
-  LOG("start fw=%08x delta=%zuB -> bridge %zuB for hub %lluB\n", fw, br->dlen, br->blen,
-      (unsigned long long)get64(br->delta));
+  for (size_t i = 0; i < br->n; i++)
+    LOG("start fw=%08x hub build %zu/%zu: delta=%zuB -> bridge %zuB for hub %lluB\n", fw, i + 1, br->n,
+        br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);
   pid_t pid = find_pid("SceShellUI");
   if (pid < 0) { notify("WHBridge failed: ShellUI not found"); return 1; }
   int reload = 0;
