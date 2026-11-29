@@ -61,7 +61,7 @@
       "id": "network-info",
       "name": "Network Info",
       "description": "Local IP, Wi-Fi signal, band, channel and link status \u2014 completely offline.",
-      "version": "26.11.22 beta",
+      "version": "26.11.28 beta",
       "author": "geodox",
       "category": "System",
       "size": 1,
