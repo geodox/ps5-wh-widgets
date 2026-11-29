@@ -49,6 +49,8 @@ enum wh_rc {
   WH_OK                = 0,
   WH_RC_ATTACH         = 2,    /* PT_ATTACH to ShellUI failed */
   WH_RC_ATTACH_WAIT    = 3,    /* waiting for the attach stop failed */
+  WH_RC_SUPERSEDED     = 4,    /* a newer payload claimed the install; nothing done */
+  WH_RC_LOCK           = 5,    /* another install held the install lock for 20 s */
   WH_RC_NO_HERMES      = 10,   /* libhermes not loaded in ShellUI */
   WH_RC_NO_BASE        = 11,   /* libhermes base address not found */
   WH_RC_READ           = 12,   /* could not read ShellUI memory */

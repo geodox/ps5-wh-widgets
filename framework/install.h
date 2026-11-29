@@ -7,9 +7,15 @@
 
 struct wh_bridge;
 
-/* One full install into SceShellUI `pid`. Returns a WH_RC_* code (WH_OK =
- * installed) and sets *reload_out when an earlier hook of ours was replaced. */
-int wh_install_once(pid_t pid, const struct wh_bridge *br, int *reload_out);
+/* One full install into SceShellUI `pid`, under the cross-process install lock.
+ * Returns a WH_RC_* code (WH_OK = installed) and sets *reload_out when an earlier
+ * hook of ours was replaced. `my` is the caller's generation: WH_RC_SUPERSEDED
+ * (nothing done) once a newer payload has claimed a higher one; 0 = no check. */
+int wh_install_once(pid_t pid, const struct wh_bridge *br, int *reload_out, unsigned my);
+
+/* Failures worth an immediate retry: allocating or writing memory in ShellUI
+ * (WH_RC_NO_GADGET .. WH_RC_CAVE_VERIFY). */
+static inline int wh_rc_transient(int rc){ return rc >= 20 && rc <= 26; }
 
 /* Install into a freshly respawned SceShellUI: wait for libhermes, then run the
  * install (retrying only transient allocation/write failures). Returns the rc,
@@ -20,6 +26,6 @@ int wh_rehook(pid_t np, unsigned my, const struct wh_bridge *br);
  * or reloading the payload: the old cave stays mapped for in-flight calls and
  * one 8-byte slot write moves the detour to the new prelude. The revision stamp
  * makes the hub adopt the new widget set the next time it evaluates its bundle. */
-int wh_refresh_in_place(pid_t pid, const struct wh_bridge *br);
+int wh_refresh_in_place(pid_t pid, const struct wh_bridge *br, unsigned my);
 
 #endif

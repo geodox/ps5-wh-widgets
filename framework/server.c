@@ -803,7 +803,7 @@ unsigned wh_gen_read(void){
   ssize_t r = read(fd, b, sizeof b - 1); close(fd);
   return r > 0 ? (unsigned)strtoul(b, 0, 10) : 0;
 }
-static unsigned wh_gen_bump(void){
+unsigned wh_gen_bump(void){
   unsigned g = wh_gen_read() + 1;
   int fd = open(WH_GEN_FILE, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
   if (fd < 0) return 0;                      /* can't write: never retire on a read */
@@ -812,13 +812,14 @@ static unsigned wh_gen_bump(void){
   return w == n ? g : 0;
 }
 int wh_asset_open(unsigned* gen, const char** why){
+  unsigned claimed = *gen;
   *gen = 0; *why = "failed";
   int s = socket(AF_INET, SOCK_STREAM, 0);
   if (s < 0) { klog_printf("[wc] assets: socket failed\n"); return -1; }
   int one = 1; setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
   struct sockaddr_in a; memset(&a, 0, sizeof a);
   a.sin_family = AF_INET; a.sin_port = htons(WH_ASSET_PORT); a.sin_addr.s_addr = htonl(INADDR_ANY);
-  unsigned my = wh_gen_bump();               /* tells an older server to retire */
+  unsigned my = claimed ? claimed : wh_gen_bump();   /* tells an older server to retire */
   *gen = my;
   int bound = 0;
   for (int t = 0; t < 30 && !bound; t++) {   /* ~6 s for it to notice (it polls 1/s) */
@@ -860,7 +861,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
       uint64_t sig = wh_widget_fingerprint();
       if (sig && sig != applied) {
         wh_flog("assets", "manual reload: refreshing pending widget changes first");
-        if (wh_refresh_in_place(shell, br) == 0) { applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0; }
+        if (wh_refresh_in_place(shell, br, my) == 0) { applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0; }
       }
       wh_reload_hub_async("manual");
     }
@@ -878,7 +879,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
           candidate_since = t;               /* a retry waits another full window */
           wh_flog("assets", "widget sources stable for %us (sig %016llx); refreshing prelude in place",
                   (unsigned)(WH_STABLE_MS / 1000u), (unsigned long long)candidate);
-          int rr = wh_refresh_in_place(shell, br);
+          int rr = wh_refresh_in_place(shell, br, my);
           if (rr == 0) {
             applied = candidate = wh_prelude_sig; attempts = 0;
             if (g_store_active && (time(0) - g_store_active) < WH_STORE_QUIET_S) {

@@ -1,5 +1,7 @@
 /* One install into SceShellUI: attach, build the cave image, map it in the
  * target, write and verify it, then point the JSI vtable slot at the detour. */
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,7 +22,7 @@
 
 /* br->delta (tools/make_delta.js): the detour rebuilds the bridge from the hub's
  * own bytecode, so the payload never carries the full bridge HBC */
-int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out){
+static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out){
   size_t dlen = br->dlen, blen = br->blen; uint64_t bhash = br->bhash;
   wh_wok = 0; wh_wbad = 0; wh_wmore = 0; wh_wfail[0] = 0;
   *reload_out = 0;
@@ -164,6 +166,42 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out){
   return rc;
 }
 
+/* Only one install touches SceShellUI at a time, across payload processes: a
+ * resident payload reinstalling after a ShellUI respawn, a newly sent payload and
+ * an in-place refresh can otherwise attach to the same ShellUI within a second
+ * (seen after `whctl reload`: rc=21, then rc=2, then ShellUI restarting again).
+ * flock is released when the fd closes or the process dies. Returns the lock fd,
+ * -1 when locking is unavailable (install unlocked, as before), or -2 after
+ * waiting 20 s for another install. */
+#define WH_INSTALL_LOCK WH_WIDGETS_DIR "/.install.lock"
+static int install_lock(void){
+  int fd = open(WH_INSTALL_LOCK, O_RDWR | O_CREAT | O_NOFOLLOW, 0644);
+  if (fd < 0) { LOG("install lock unavailable (open errno %d)\n", errno); return -1; }
+  for (int t = 0; t < 200; t++) {
+    if (!flock(fd, LOCK_EX | LOCK_NB)) {
+      if (t) LOG("install lock acquired after %d ms\n", t * 100);
+      return fd;
+    }
+    if (errno != EWOULDBLOCK) { LOG("install lock unavailable (flock errno %d)\n", errno); close(fd); return -1; }
+    if (!t) LOG("waiting for another install to finish\n");
+    usleep(100000);
+  }
+  close(fd);
+  return -2;
+}
+
+int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out, unsigned my){
+  *reload_out = 0;
+  int lk = install_lock();
+  if (lk == -2) { LOG("install failed (rc=%d): another install did not finish in 20 s\n", WH_RC_LOCK); return WH_RC_LOCK; }
+  int rc;
+  /* Checked under the lock: a newer payload may have claimed while we waited. */
+  if (my && wh_gen_read() > my) { LOG("install skipped: a newer payload took over\n"); rc = WH_RC_SUPERSEDED; }
+  else rc = install_locked(pid, br, reload_out);
+  if (lk >= 0) close(lk);
+  return rc;
+}
+
 int wh_rehook(pid_t np, unsigned my, const struct wh_bridge* br){
   uint32_t h = 0; int ready = 0;
   for (int t = 0; t < 150; t++) {            /* up to ~15 s for libhermes to map */
@@ -175,8 +213,9 @@ int wh_rehook(pid_t np, unsigned my, const struct wh_bridge* br){
   int rc = 0, reload = 0;
   for (int a = 0; a < 5; a++) {
     if (my && wh_gen_read() > my) return -1;
-    rc = wh_install_once(np, br, &reload);
-    if (!(rc >= WH_RC_NO_GADGET && rc <= WH_RC_CAVE_VERIFY)) break;   /* retry only allocation/write hiccups */
+    rc = wh_install_once(np, br, &reload, my);
+    if (rc == WH_RC_SUPERSEDED) return -1;
+    if (!wh_rc_transient(rc)) break;   /* retry only allocation/write hiccups */
     usleep(300000);
   }
   return rc;
@@ -187,9 +226,10 @@ int wh_rehook(pid_t np, unsigned my, const struct wh_bridge* br){
  * in-flight evaluations finish, and one 8-byte slot write points the detour at
  * the new prelude. The revision stamp makes the hub take the new widget set the
  * next time it evaluates its bundle (leave and re-enter Explore Hub). */
-int wh_refresh_in_place(pid_t pid, const struct wh_bridge* br){
+int wh_refresh_in_place(pid_t pid, const struct wh_bridge* br, unsigned my){
   int reload = 0;
-  int rc = wh_install_once(pid, br, &reload);
+  int rc = wh_install_once(pid, br, &reload, my);
+  if (rc == WH_RC_SUPERSEDED) return rc;     /* the asset loop retires next */
   if (rc == WH_OK) {
     char sum[220];
     if (wh_wbad) snprintf(sum, sizeof sum, "%d widgets loaded, %d failed - applies at the next hub start", wh_wok, wh_wbad);

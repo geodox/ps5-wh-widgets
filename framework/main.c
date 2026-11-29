@@ -51,13 +51,21 @@ int main(void){
         br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);
   pid_t pid = find_pid("SceShellUI");
   if (pid < 0) { notify("WHBridge failed: ShellUI not found"); return 1; }
-  int reload = 0;
-  int rc = wh_install_once(pid, br, &reload);
+  /* Claim the generation first: a resident older payload stops reinstalling (it
+   * checks under the install lock) instead of racing this install. */
+  unsigned gen = wh_gen_bump();
+  int reload = 0, rc = 0;
+  for (int a = 0; a < 3; a++) {
+    rc = wh_install_once(pid, br, &reload, gen);
+    if (!wh_rc_transient(rc)) break;
+    usleep(300000);
+  }
+  if (rc == WH_RC_SUPERSEDED) { wh_flog("installer", "an even newer payload took over; exiting"); return rc; }
   if (rc == WH_RC_PRELUDE) { notify("WHBridge failed: widget code"); return 1; }
   if (rc == WH_RC_NOMEM) { notify("WHBridge failed: out of memory"); return 1; }
-  if (rc == WH_RC_ATTACH || rc == WH_RC_ATTACH_WAIT) { notify("WHBridge failed: attach"); return rc; }
+  if (rc == WH_RC_ATTACH || rc == WH_RC_ATTACH_WAIT || rc == WH_RC_LOCK) { wh_flog("installer", "install failed rc=%d", rc); notify("WHBridge failed: attach (rc=%d)", rc); return rc; }
   /* Stay resident as the widget asset server (the hub's Image only loads http://). */
-  unsigned gen = 0; const char* why = "";
+  const char* why = "";
   int as = wh_asset_open(&gen, &why);
   const char* hook = rc == WH_OK ? (reload ? "WHBridge reloaded" : "WHBridge loaded")
                   : rc == WH_RC_FOREIGN_HOOK ? "WHBridge failed: hook owned by something else" : "WHBridge failed";
