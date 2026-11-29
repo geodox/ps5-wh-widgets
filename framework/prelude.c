@@ -20,6 +20,7 @@ extern const char wh_loader[];   /* framework/loader.js, minified (embed.S) */
 int wh_wok = 0, wh_wbad = 0, wh_wmore = 0;
 char wh_wfail[200] = "";
 uint64_t wh_prelude_sig = 0;
+size_t wh_prelude_selpos = 0;
 
 static int wh_read_file(const char* path, char** buf, size_t* len){
   int fd = open(path, O_RDONLY);
@@ -144,12 +145,20 @@ void build_prelude(char** outbuf, size_t* outlen, const struct wh_bridge* br){
   size_t cap = 16384, len = 0;
   char* out = (char*)malloc(cap); out[0] = 0;
   wh_prelude_sig = wh_widget_fingerprint();
-  /* Hub module ids move between firmware builds (tools/fid_match.js); the loader
+  /* Hub module ids move between hub builds (tools/fid_match.js); the loader
    * requires hub modules (stock frame/header, MINI registry) by these ids, keyed
-   * by the map's module names. A module the matcher could not resolve is absent. */
-  WHAPP("globalThis.__wh_hubmods=");
-  WHAPP(br->hubmods);
-  WHAPP(";\n");
+   * by the map's module names. A module the matcher could not resolve is absent.
+   * One table per hub build of this firmware, picked by the index digit after
+   * them: the detour overwrites that digit with the matching delta's selector
+   * when the hub loads, just before this statement runs for the hub's bundle. */
+  WHAPP("globalThis.__wh_hubmods=[");
+  for (size_t i = 0; i < br->n; i++) {
+    if (i) WHAPP(",");
+    WHAPP(br->hubs[i].hubmods);
+  }
+  WHAPP("][");
+  wh_prelude_selpos = len;
+  WHAPP("0];\n");
   WHAPP(wh_loader);
   /* Revision stamp. The hub re-evaluates its bundle every time Explore Hub is
    * entered, so this prelude runs again on each hub load. Same revision -> stop,

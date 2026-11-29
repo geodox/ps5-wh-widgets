@@ -69,15 +69,24 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out){
       else if (old_h) hcave = old_h;
       else if (!(hcave = remote_mmap(pid,g,hpg,0))) rc=WH_RC_BRIDGE_MMAP;   /* bridge is rebuilt here on hub load */
       if (rc==0) {
-        /* delta blob, with the bridge buffer address filled in; "built" starts at 0 so the
-         * next hub load rebuilds (identical bytes when an old buffer is reused) */
+        /* this firmware's delta blobs back to back, chained in order ([72] next) for
+         * the detour to try; each gets the one bridge buffer address and its hub
+         * index digit ([80], copied into the prelude on a match). "built" starts at 0
+         * so the next hub load rebuilds (identical bytes when an old buffer is reused) */
         size_t xpg = (dlen + 0xfff) & ~((size_t)0xfff);
-        uint8_t* xb = (uint8_t*)malloc(dlen);
+        uint8_t* xb = (uint8_t*)calloc(1, dlen);
         if (!xb) rc=WH_RC_DELTA_MMAP;
         else if (!(xcave = remote_mmap(pid,g,xpg,0))) rc=WH_RC_DELTA_MMAP;
         else {
-          memcpy(xb, br->delta, dlen);
-          put64(xb+8, hcave); put64(xb+24, 0); put64(xb+64, 0);
+          size_t off = 0;
+          for (size_t i = 0; i < br->n; i++) {
+            uint8_t* d = xb + off;
+            memcpy(d, br->hubs[i].delta, br->hubs[i].dlen);
+            off += (br->hubs[i].dlen + 15) & ~(size_t)15;
+            put64(d+8, hcave); put64(d+24, 0); put64(d+64, 0);
+            put64(d+72, i + 1 < br->n ? xcave + off : 0);
+            put64(d+80, (uint64_t)('0' + i));
+          }
           if (remote_write_chunked(pid,xcave,xb,dlen)) rc=WH_RC_DELTA_WRITE;
         }
         free(xb);
@@ -95,6 +104,8 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out){
         memcpy(img+CV_MATCH, WH_C_MATCH, sizeof WH_C_MATCH);
         put64(img+CV_MATCH+WH_M_NEEDLE, S+CV_NEEDLE);
         put64(img+CV_MATCH+WH_M_DELTA, xcave);     /* hub found -> verify + rebuild bridge */
+        put64(img+CV_MATCH+WH_M_SELECT, S+CV_PRELUDE+wh_prelude_selpos);   /* hub index digit */
+        put64(img+CV_MATCH+WH_M_BSIZE, S+CV_BSIZE+8);                      /* bridge size slot */
         memcpy(img+CV_NEEDLE, WH_NEEDLE, WH_NEEDLE_LEN);
         put64(img+CV_DET+WH_C_CTR_A,  S+CV_CTR);
         put64(img+CV_DET+WH_C_CTR_B,  S+CV_CTR);
@@ -108,7 +119,9 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out){
         put64(img+CV_PCTRL+0,0); put64(img+CV_PCTRL+8,0x40000000); put64(img+CV_PCTRL+16,0x40000000);
         put64(img+CV_PSHARED+0, S+CV_PBUF); put64(img+CV_PSHARED+8, S+CV_PCTRL);
         img[CV_URL]=(uint8_t)(2u<<1); img[CV_URL+1]='w'; img[CV_URL+2]='h';
-        memcpy(img+CV_BSIZE, WH_C_SIZE, sizeof WH_C_SIZE); put64(img+CV_BSIZE+WH_C_SZIMM, (uint64_t)blen);
+        /* the bridge's size() returns the slot after its code: the matching delta's
+         * bridge size, which the detour stores there (the largest until then) */
+        memcpy(img+CV_BSIZE, WH_C_BSIZE, sizeof WH_C_BSIZE); put64(img+CV_BSIZE+8, (uint64_t)blen);
         memcpy(img+CV_BDATA, WH_C_DATA, sizeof WH_C_DATA); put64(img+CV_BDATA+WH_C_DAIMM, hcave);
         put64(img+CV_BVT+0, S+CV_DTOR); put64(img+CV_BVT+8, S+CV_DTOR); put64(img+CV_BVT+16, S+CV_BSIZE); put64(img+CV_BVT+24, S+CV_BDATA);
         put64(img+CV_BBUF, S+CV_BVT);

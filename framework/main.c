@@ -46,8 +46,9 @@ int main(void){
     notify("WHBridge failed: FW %x.%02x not supported yet\nSupported: %s", fw >> 24, (fw >> 16) & 0xff, wh_bridge_fws);
     return 1;
   }
-  LOG("start fw=%08x delta=%zuB -> bridge %zuB for hub %lluB\n", fw, br->dlen, br->blen,
-      (unsigned long long)get64(br->delta));
+  for (size_t i = 0; i < br->n; i++)
+    LOG("start fw=%08x hub build %zu/%zu: delta=%zuB -> bridge %zuB for hub %lluB\n", fw, i + 1, br->n,
+        br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);
   pid_t pid = find_pid("SceShellUI");
   if (pid < 0) { notify("WHBridge failed: ShellUI not found"); return 1; }
   int reload = 0;

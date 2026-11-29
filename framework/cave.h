@@ -3,13 +3,14 @@
  * install.c maps one RWX "cave" in ShellUI and writes this image into it:
  *
  *   CV_DET      detour that replaces evaluateJavaScript (JSI vtable slot 2):
- *               evaluates the prelude, then the original source -- or the bridge
- *               when choose_buffer says the source is the hub (wh_detour.h)
+ *               asks choose_buffer for the buffer (the bridge when the source is
+ *               the hub), evaluates the prelude, then that buffer (wh_detour.h)
  *   CV_P*       a fake jsi::Buffer (vtable, size/data/dtor stubs, shared_ptr)
  *               wrapping the prelude text at CV_PRELUDE
  *   CV_URL      source URL for the prelude eval ("wh")
  *   CV_B*       the same fake Buffer for the bridge HBC (rebuilt in its own
- *               mapping from the hub's bytecode + the delta, see make_delta.js)
+ *               mapping from the hub's bytecode + the matching delta, see
+ *               make_delta.js); its size() reads a slot choose_buffer sets
  *   CV_CTR      counters the detour bumps (entered, prelude, swapped, bundle)
  *   CV_SIG      "WHBRIDGE" + bridge length + bridge hash + WH_SIG_VER: lets a
  *               later install recognise (and replace) our own hook
@@ -38,8 +39,8 @@
 #define CV_SIG     0x320   /* "WHBRIDGE", bridge len, bridge FNV-1a64, version */
 #define CV_NEEDLE  0x340   /* hub signature string ("widget:customTemplates") */
 #define CV_MATCH   0x360   /* choose_buffer helper (content-detects the hub) */
-#define CV_PRELUDE 0x500   /* spliced loader + widget JS */
-#define WH_SIG_VER 1
+#define CV_PRELUDE 0x600   /* spliced loader + widget JS */
+#define WH_SIG_VER 2       /* 2: delta chain, choose before the prelude */
 
 /* Install return codes. The numbers are shown to users ("rc=NN" in the
  * notification and wh.log) and documented in docs/sdk/troubleshooting.md, so

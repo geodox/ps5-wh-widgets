@@ -1,20 +1,33 @@
-/* The bridge for this console's hub: which embedded delta to use (one per
- * supported firmware, built by tools/build_deltas.js) and the hub facts that go
- * with it. The detour still verifies the hub's size and source hash against the
- * delta before swapping, so a hub that differs from the dump stays untouched. */
+/* The bridge for this console's hub: which embedded deltas to use (one per
+ * supported hub build, built by tools/build_deltas.js; a firmware can have
+ * several, since consoles on one firmware can run different Welcome Hub builds)
+ * and the hub facts that go with them. The detour tries them in order and
+ * swaps only for the one whose hub size and source hash match, so a hub that
+ * differs from every dump stays untouched. */
 #ifndef WH_BRIDGE_H
 #define WH_BRIDGE_H
 #include <stddef.h>
 #include <stdint.h>
 
-struct wh_bridge {
-  unsigned fw;              /* firmware the delta was built for (0x1360 = FW 13.60) */
+#define WH_MAX_HUBS 10      /* per firmware: the hub index is one prelude digit */
+
+struct wh_hub {
   const uint8_t *delta;     /* tools/make_delta.js blob */
   size_t dlen;
   size_t blen;              /* size of the bridge the delta rebuilds */
-  uint64_t bhash;           /* FNV-1a64 of the delta: spots an identical bridge on reload */
-  const char *hubmods;      /* hub module ids by name: a JS object literal the prelude
-                             * sets as globalThis.__wh_hubmods (tools/fid_match.js) */
+  uint64_t hub_size;        /* size of the hub the delta was built from */
+  const char *hubmods;      /* hub module ids by name: a JS object literal
+                             * (tools/fid_match.js) the prelude picks by hub index
+                             * as globalThis.__wh_hubmods */
+};
+
+struct wh_bridge {
+  unsigned fw;              /* firmware the deltas were built for (0x1360 = FW 13.60) */
+  size_t n;                 /* hub builds for it, tried in this order */
+  struct wh_hub hubs[WH_MAX_HUBS];
+  size_t dlen;              /* all deltas laid out back to back (16-byte aligned) */
+  size_t blen;              /* largest bridge: the one buffer every delta rebuilds into */
+  uint64_t bhash;           /* FNV-1a64 over the deltas: spots identical bridges on reload */
 };
 
 /* The bridge for kernel firmware version `fw` (kernel_get_fw_version()), or NULL

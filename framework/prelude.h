@@ -18,6 +18,10 @@ uint64_t wh_widget_fingerprint(void);
 /* Fingerprint baked into the prelude returned by the last build_prelude(). */
 extern uint64_t wh_prelude_sig;
 
+/* Offset, in the prelude returned by the last build_prelude(), of the hub index
+ * digit ('0'..'9') that picks this hub build's module ids (see install.c). */
+extern size_t wh_prelude_selpos;
+
 /* Summary of the last build_prelude(), used by the install notification. */
 extern int wh_wok;      /* widgets spliced in */
 extern int wh_wbad;     /* folders that could not be used */
