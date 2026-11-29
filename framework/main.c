@@ -20,6 +20,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <sys/stat.h>
 #include <ps5/kernel.h>
 #include "bridge.h"
@@ -30,6 +31,58 @@
 #include "server.h"
 #include "util.h"
 
+/* The Welcome Hub builds on this console, for wh.log: consoles on one firmware
+ * can run different hubs. ShellUI loads the over-the-air copy when it exists,
+ * else the built-in one from the firmware. Each folder's manifest.json names the
+ * build (applicationVersion, Sony's commitHash); the bundle's RNPSHEDR header
+ * holds the decrypted HBC length at +0x24, the size the deltas are matched on.
+ * A size match is only a hint: the detour also checks the HBC source hash. */
+#define WH_HUB_OTA     "/mnt/rnps/apps/NPXS40063"
+#define WH_HUB_BUILTIN "/system_ex/rnps/apps/NPXS40063"
+static void json_str(const char* js, const char* key, char* out, size_t cap){
+  out[0] = 0;
+  char pat[64]; snprintf(pat, sizeof pat, "\"%s\"", key);
+  const char* p = strstr(js, pat);
+  if (!p) return;
+  p = strchr(p + strlen(pat), ':');
+  if (!p) return;
+  p = strchr(p, '"');
+  if (!p) return;
+  size_t n = 0;
+  for (p++; *p && *p != '"' && n + 1 < cap; p++) out[n++] = *p;
+  out[n] = 0;
+}
+/* Returns the HBC length from the bundle header (0 when unreadable). */
+static uint32_t log_hub(const char* dir, const char* role, const struct wh_bridge* br){
+  char path[160], js[2048] = "", ver[48], commit[48], branch[24];
+  snprintf(path, sizeof path, "%s/manifest.json", dir);
+  int fd = open(path, O_RDONLY);
+  if (fd >= 0) { ssize_t r = read(fd, js, sizeof js - 1); if (r > 0) js[r] = 0; close(fd); }
+  json_str(js, "applicationVersion", ver, sizeof ver);
+  json_str(js, "commitHash", commit, sizeof commit);
+  json_str(js, "branchType", branch, sizeof branch);
+  uint8_t h[0x28] = {0}; uint32_t hbc = 0;
+  snprintf(path, sizeof path, "%s/application.ps.bundle", dir);
+  fd = open(path, O_RDONLY);
+  if (fd < 0) return 0;
+  if (read(fd, h, sizeof h) == (ssize_t)sizeof h && !memcmp(h, "RNPSHEDR", 8)) memcpy(&hbc, h + 0x24, 4);
+  close(fd);
+  char match[64] = "no delta for this size";
+  if (!br) snprintf(match, sizeof match, "firmware not supported");
+  else for (size_t i = 0; i < br->n; i++)
+    if (hbc && br->hubs[i].hub_size == hbc) { snprintf(match, sizeof match, "size matches hub build %zu/%zu", i + 1, br->n); break; }
+  commit[12] = 0;   /* 12 hex digits are enough to tell builds apart */
+  LOG("hub %s: %s %s commit %s (%s), HBC %u B: %s\n", role, ver[0] ? ver : "?", branch[0] ? branch : "?",
+      commit[0] ? commit : "?", dir, (unsigned)hbc, match);
+  return hbc;
+}
+static void log_hubs(const struct wh_bridge* br){
+  struct stat st;
+  int ota = !stat(WH_HUB_OTA "/application.ps.bundle", &st);
+  if (ota) log_hub(WH_HUB_OTA, "in use (over-the-air)", br);
+  log_hub(WH_HUB_BUILTIN, ota ? "built in (not used)" : "in use (built in)", br);
+}
+
 int main(void){
   uint32_t fw = kernel_get_fw_version();
   /* The widgets folder holds the log, the Widget Store's installs and the hub
@@ -38,6 +91,7 @@ int main(void){
   mkdir(WH_WIDGETS_DIR, 0755);
   wh_flog("installer", "---- WHBridge %s start ----", WH_VERSION);
   const struct wh_bridge* br = wh_bridge_for_fw(fw);
+  log_hubs(br);
   if (!br) {
     /* No delta for this hub: the hook would only run the stock hub. Say so
      * instead of installing one that silently does nothing. */

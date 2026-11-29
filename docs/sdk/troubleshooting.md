@@ -68,7 +68,17 @@ writes the same to `wh.log`, and installs nothing. To help add your firmware, se
 
 If the firmware is supported but no `[hub]` lines ever appear after signing out
 and back in, your hub is not the exact build the patch was made from, so the hub
-was left stock. Report it with your `[installer] start fw=...` line.
+was left stock. Consoles on one firmware can run different hub builds: the
+built-in one, or a newer one the console downloaded. Each install logs both:
+
+```text
+[installer] hub in use (over-the-air): 13.3.0+14523 ota commit ed231ccc070d (/mnt/rnps/apps/NPXS40063), HBC 3561324 B: size matches hub build 1/1
+[installer] hub built in (not used): 13.0.0+13962 release commit 494255f1af84 (/system_ex/rnps/apps/NPXS40063), HBC 3541632 B: no delta for this size
+```
+
+`no delta for this size` on the `in use` line means this payload has no patch for
+your hub. Report it with your `[installer] start fw=...` line and both `hub`
+lines.
 
 ## Widget does not appear
 
