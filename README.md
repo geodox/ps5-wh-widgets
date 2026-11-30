@@ -83,21 +83,21 @@ Custom backgrounds appear at the start of the **From PlayStation** list and are 
 
 The payload and loader have been run on-console: the hook installs into SceShellUI, both sample widgets render inside the native hub frame, settings persist, and a widget source change is rebuilt and swapped in place without restarting the shell.
 
-**Firmware:** each firmware ships its own Welcome Hub, so the payload carries one hub patch per supported firmware and picks the one for your console at install time.
+**Firmware and hub builds:** each firmware ships its own Welcome Hub, and consoles on the same firmware can run different hub builds: the one built into the firmware, or a newer one the console downloaded over the air. The payload carries one patch per supported hub build, and at install time picks the one that matches your console's hub.
 
-| Firmware | Status |
-| :--- | :--- |
-| **11.20** | Verified on-console. |
-| **11.40** | Verified on-console. |
-| **13.20** | Verified on-console. |
-| **13.40** | Verified on-console. |
-| **13.60** | Verified on-console. |
+| Firmware | Hub builds supported | Status |
+| :--- | :--- | :--- |
+| **11.20** | 1 | Verified on-console. |
+| **11.40** | 1 | Verified on-console. |
+| **13.20** | 1 | Verified on-console. |
+| **13.40** | 1 | Verified on-console. |
+| **13.60** | 2 | Verified on-console on both builds. |
 
-On any other firmware the payload does not install. It shows `WHBridge failed: FW x.yy not supported yet` with the supported list, rather than loading and silently showing no widgets. Even on a supported firmware, the hub is only patched if it is byte-for-byte the build the patch was made from; anything else is left stock.
+On any other firmware the payload does not install. It shows `WHBridge failed: FW x.yy not supported yet` with the supported list, rather than loading and silently showing no widgets. On a supported firmware, the hub is only patched if it is byte-for-byte one of the builds a patch was made from; any other build is left stock. Each install writes the hub builds it found to `wh.log` (`hub in use ...` / `hub built in ...`), so you can see whether yours matched; see [Troubleshooting](docs/sdk/troubleshooting.md#firmware-not-supported).
 
 ### Help Support Your Firmware
 
-Adding a firmware needs a dump of that firmware's stock hub. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
+Adding a firmware, or another hub build for a supported firmware, needs a dump of that stock hub. If your firmware is supported but your hub was left stock, the `hub in use` line in `wh.log` says `no delta for this size`: include that line and your `start fw=...` line in the issue. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
 
 ```text
 python scripts/dump_hub.py --host <console-ip> --out .
