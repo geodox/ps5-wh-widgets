@@ -48,19 +48,45 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
     if (drc) rc = (drc == WH_RC_SCAN_SIG || drc == WH_RC_SCAN_VTABLE) ? WH_RC_NO_HOOKPOINT : drc;   /* can't find hook point (unsupported FW) */
     else if (remote_read(pid,vslot,&slotv,8)||remote_read(pid,fn2,pro,11)) rc = WH_RC_READ;
     else if (memcmp(pro,EXPECTED_PROLOGUE,11)) rc = WH_RC_NO_HOOKPOINT;
+    uintptr_t chain_fn = fn2, patch_slot = vslot;
     if (rc==0 && slotv != fn2) {
-      /* Already hooked. Replace it only if the slot points at OUR cave: our detour
-       * prologue (first 8 bytes, stable across detour versions) + the "WHBRIDGE"
-       * signature at the fixed offset CV_SIG. This recognises our own earlier
-       * builds even when the detour's internal layout changed. Anything else: refuse. */
+      /* Already hooked. Recognize our own WHBRIDGE cave OR ps5-discord-ng's
+       * DSCNGHB1 cave (page-aligned, magic at +0x00, chained orig_eval at +0x08)
+       * so both payloads coexist in any load order and survive reloads. */
       uint8_t oc[CV_PRELUDE];
-      if (remote_read(pid,(uintptr_t)slotv,oc,sizeof oc)) rc=WH_RC_FOREIGN_HOOK;
-      else if (memcmp(oc+CV_DET, WH_C_DET, 8) || memcmp(oc+CV_SIG, "WHBRIDGE", 8)) rc=WH_RC_FOREIGN_HOOK;
-      else {
+      if (remote_read(pid,(uintptr_t)slotv,oc,sizeof oc)==0 &&
+          memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0) {
         reload = 1;
+        uint64_t prev_b = get64(oc+CV_DET+WH_C_ORIG_B);
+        if (prev_b) chain_fn = (uintptr_t)prev_b;
         if (get64(oc+CV_SIG+8) == blen && get64(oc+CV_SIG+16) == bhash)
           old_h = get64(oc+CV_BDATA+WH_C_DAIMM);   /* identical bridge already in ShellUI */
-        LOG("reload: replacing our hook at %#lx (bridge %s)\n", (long)slotv, old_h ? "reused" : "re-uploaded");
+        LOG("reload: replacing our hook at %#lx (bridge %s, chain %#lx)\n",
+            (long)slotv, old_h ? "reused" : "re-uploaded", (long)chain_fn);
+      } else {
+        uintptr_t dng_page = (uintptr_t)slotv & ~(uintptr_t)0xfff;
+        uint8_t dng_hdr[16] = {0};
+        if (remote_read(pid, dng_page, dng_hdr, 16)==0 && memcmp(dng_hdr, "DSCNGHB1", 8)==0) {
+          uint64_t dng_orig = get64(dng_hdr + 8);
+          if (dng_orig != fn2 &&
+              remote_read(pid, (uintptr_t)dng_orig, oc, sizeof oc)==0 &&
+              memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0) {
+            /* vslot -> DSCNGHB1 -> WHBRIDGE -> fn2: replace WHBRIDGE under DSCNGHB1 */
+            reload = 1;
+            patch_slot = dng_page + 8;
+            chain_fn = fn2;
+            if (get64(oc+CV_SIG+8) == blen && get64(oc+CV_SIG+16) == bhash)
+              old_h = get64(oc+CV_BDATA+WH_C_DAIMM);
+            LOG("reload under DSCNGHB1: updating %#lx (bridge %s)\n",
+                (long)patch_slot, old_h ? "reused" : "re-uploaded");
+          } else {
+            /* vslot -> DSCNGHB1 -> fn2: chain WHBRIDGE in front of DSCNGHB1 */
+            chain_fn = (uintptr_t)slotv;
+            LOG("chaining onto DSCNGHB1 hook at %#lx\n", (long)chain_fn);
+          }
+        } else {
+          rc = WH_RC_FOREIGN_HOOK;
+        }
       }
     }
     if (rc==0) {
@@ -99,7 +125,7 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
         put64(img+CV_DET+WH_C_SHARED, S+CV_PSHARED);
         put64(img+CV_DET+WH_C_URL,    S+CV_URL);
         put64(img+CV_DET+WH_C_ORIG_A, fn2);
-        put64(img+CV_DET+WH_C_ORIG_B, fn2);
+        put64(img+CV_DET+WH_C_ORIG_B, chain_fn);
         put64(img+CV_DET+WH_C_BRIDGE, S+CV_BSHARED);
         put64(img+CV_DET+WH_C_MATCHFN, S+CV_MATCH);
         /* choose_buffer helper + the hub signature it scans for (content detection) */
@@ -137,12 +163,12 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
         else {
           if (remote_read(pid,scave,back,imglen)||memcmp(back,img,imglen)) rc=WH_RC_CAVE_VERIFY;
           else {
-            int prot = kernel_get_vmem_protection(pid,vslot,8);
-            kernel_set_vmem_protection(pid,vslot,8,prot|PROT_READ|PROT_WRITE);
+            int prot = kernel_get_vmem_protection(pid,patch_slot,8);
+            kernel_set_vmem_protection(pid,patch_slot,8,prot|PROT_READ|PROT_WRITE);
             uint64_t ns = S+CV_DET;
-            if (remote_write_d(pid,vslot,&ns,8)) rc=WH_RC_SLOT_WRITE;
-            else { uint64_t c=0; remote_read(pid,vslot,&c,8); if(c!=ns) rc=WH_RC_SLOT_VERIFY; else LOG("INSTALLED slot2->%#lx bridge %zuB @ %#lx (delta @ %#lx)%s\n",(long)ns,blen,(long)hcave,(long)xcave,reload ? (old_h ? " (reload, bridge reused)" : " (reload)") : ""); }
-            if (prot>=0) kernel_set_vmem_protection(pid,vslot,8,prot);
+            if (remote_write_d(pid,patch_slot,&ns,8)) rc=WH_RC_SLOT_WRITE;
+            else { uint64_t c=0; remote_read(pid,patch_slot,&c,8); if(c!=ns) rc=WH_RC_SLOT_VERIFY; else LOG("INSTALLED slot(%#lx)->%#lx bridge %zuB @ %#lx (delta @ %#lx)%s\n",(long)patch_slot,(long)ns,blen,(long)hcave,(long)xcave,reload ? (old_h ? " (reload, bridge reused)" : " (reload)") : ""); }
+            if (prot>=0) kernel_set_vmem_protection(pid,patch_slot,8,prot);
           }
         }
       }
