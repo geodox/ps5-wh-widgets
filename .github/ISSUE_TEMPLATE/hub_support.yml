@@ -1,0 +1,34 @@
+name: Firmware or hub build support
+description: Your firmware is not supported, or your Welcome Hub was left stock ("no delta for this size")
+labels: ["firmware"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Do not attach hub dumps or any other Sony files to this issue.** They are Sony's code. Say here that you have one, and the maintainer will arrange a private way to send it.
+        How to make a dump: [Help support your firmware](https://github.com/geodox/ps5-wh-widgets#help-support-your-firmware).
+
+  - type: input
+    id: firmware
+    attributes:
+      label: PS5 firmware
+      placeholder: "e.g. 12.00"
+    validations:
+      required: true
+
+  - type: textarea
+    id: lines
+    attributes:
+      label: wh.log lines
+      description: Paste the `start fw=...` line (or the `not supported` line) and the `hub in use` / `hub built in` lines from `wh.log` (`http://<ps5-ip>:8098/wh.log`).
+      render: text
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: help
+    attributes:
+      label: Can you help?
+      options:
+        - label: I can make a hub dump with `scripts/dump_hub.py` and send it privately
+        - label: I can test builds on this console

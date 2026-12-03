@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Widget SDK documentation
+    url: https://github.com/geodox/ps5-wh-widgets/tree/main/docs/sdk
+    about: Writing your own widget? Start with the SDK guides.

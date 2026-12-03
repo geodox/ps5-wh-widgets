@@ -1,0 +1,96 @@
+name: Bug report
+description: Something does not work on a supported firmware (wh.log required)
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Before opening an issue:**
+        1. Test the **[latest release](https://github.com/geodox/ps5-wh-widgets/releases)** of `wh_bridge.elf`.
+        2. Read **[Troubleshooting](https://github.com/geodox/ps5-wh-widgets/blob/main/docs/sdk/troubleshooting.md)**.
+        3. Get **`wh.log`**: open `http://<ps5-ip>:8098/wh.log` in a browser on your network (or press **Download log** in the Widget Store page), or copy `/data/wh-widgets/wh.log` over FTP. Reports without `wh.log` cannot be diagnosed.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Checklist
+      options:
+        - label: I tested the latest release
+          required: true
+        - label: I read the Troubleshooting page
+          required: true
+        - label: I attached my `wh.log` below
+          required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Payload version
+      description: Shown in the "WHBridge loaded" notification and on the `---- WHBridge ... start ----` line of `wh.log`.
+      placeholder: "26.12.3 beta"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: firmware
+    attributes:
+      label: PS5 firmware
+      options:
+        - "11.20"
+        - "11.40"
+        - "13.20"
+        - "13.40"
+        - "13.60"
+        - "Other (say which below)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: hub
+    attributes:
+      label: Welcome Hub build
+      description: Paste the `hub in use` and `hub built in` lines from `wh.log`. They say which hub build your console runs and whether this payload has a patch for it.
+      placeholder: |
+        [installer] hub in use (over-the-air): 13.3.0+14523 ota commit ... : size matches hub build 1/2
+        [installer] hub built in (not used): 13.0.0+13962 release commit ... : size matches hub build 2/2
+      render: text
+
+  - type: input
+    id: loader
+    attributes:
+      label: Jailbreak and payload loader
+      placeholder: "e.g. Y2JB + kstuff + elfldr (:9021), or Payload Manager"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - "Widgets don't show in the Welcome Hub"
+        - "A widget shows an error or looks wrong"
+        - "Control Center widgets"
+        - "Widget Store"
+        - "Custom backgrounds"
+        - "Install failed / notification shows rc=..."
+        - "ShellUI crashed or restarted"
+        - "Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: wh.log
+      description: Drag and drop the `wh.log` file here.
+    validations:
+      required: true
