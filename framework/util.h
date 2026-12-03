@@ -7,7 +7,7 @@
 #include <ps5/klog.h>
 
 /* ---- payload version (YY.MM.DD.x; bumped only for a release) ---- */
-#define WH_VERSION "26.11.28 beta"
+#define WH_VERSION "26.12.3 beta"
 
 /* Drop folder: one sub-folder per widget (config.json + widget.js + assets). */
 #define WH_WIDGETS_DIR "/data/wh-widgets"
@@ -23,6 +23,10 @@
 
 /* Append one "<time> [tag] message" line to wh.log. */
 void wh_flog(const char* tag, const char* fmt, ...);
+
+/* Remember `line` (version, firmware, hub build) to repeat at the top of each
+ * new wh.log after a rotation. */
+void wh_log_head(const char* line);
 
 /* Log to klog, stdout and wh.log (tag "installer"). */
 #define LOG(...) do { char _lb[600]; snprintf(_lb, sizeof _lb, __VA_ARGS__); \
