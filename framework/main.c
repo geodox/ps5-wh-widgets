@@ -73,8 +73,11 @@ static uint32_t log_hub(const char* dir, const char* role, const struct wh_bridg
   else for (size_t i = 0; i < br->n; i++)
     if (hbc && br->hubs[i].hub_size == hbc) { snprintf(match, sizeof match, "size matches hub build %zu/%zu", i + 1, br->n); break; }
   commit[12] = 0;   /* 12 hex digits are enough to tell builds apart */
-  LOG("hub %s: %s %s commit %s (%s), HBC %u B: %s\n", role, ver[0] ? ver : "?", branch[0] ? branch : "?",
-      commit[0] ? commit : "?", dir, (unsigned)hbc, match);
+  char line[400];
+  snprintf(line, sizeof line, "hub %s: %s %s commit %s (%s), HBC %u B: %s", role, ver[0] ? ver : "?",
+           branch[0] ? branch : "?", commit[0] ? commit : "?", dir, (unsigned)hbc, match);
+  LOG("%s\n", line);
+  wh_log_head(line);
   return hbc;
 }
 static void log_hubs(const struct wh_bridge* br){
@@ -91,6 +94,9 @@ int main(void){
    * created over FTP, and every write into it would fail. */
   mkdir(WH_WIDGETS_DIR, 0755);
   wh_flog("installer", "---- WHBridge %s start ----", WH_VERSION);
+  char head[64];
+  snprintf(head, sizeof head, "WHBridge %s, fw=%08x", WH_VERSION, fw);
+  wh_log_head(head);
   const struct wh_bridge* br = wh_bridge_for_fw(fw);
   log_hubs(br);
   if (!br) {

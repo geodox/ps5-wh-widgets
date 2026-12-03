@@ -594,22 +594,20 @@ static void wh_json_str_field(const char* fp, const char* key, char* out, size_t
   }
   out[o] = 0;
 }
-/* GET /wh.log: the rotated log, then the current one, as one download, so a bug
- * report needs only a browser (no FTP). No Content-Length: the log may grow
- * while it is sent; the connection close ends the body. */
+/* GET /wh.log: the current log as a download, so a bug report needs only a
+ * browser (no FTP). After a rotation it starts with the version and hub lines
+ * (wh_log_head). No Content-Length: the log may grow while it is sent; the
+ * connection close ends the body. */
 static void wh_log_download(int c){
   static const char h[] = "HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
     "Content-Disposition: attachment; filename=\"wh.log\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
-  if (wh_send_all(c, h, sizeof h - 1) < 0) return;
-  const char* files[2] = { WH_LOG_OLD, WH_LOG_FILE };
-  char buf[8192];
-  for (int i = 0; i < 2; i++) {
-    int fd = open(files[i], O_RDONLY | O_NOFOLLOW);
-    if (fd < 0) continue;
-    ssize_t r;
-    while ((r = read(fd, buf, sizeof buf)) > 0) if (wh_send_all(c, buf, (size_t)r) < 0) { close(fd); return; }
-    close(fd);
+  int fd = open(WH_LOG_FILE, O_RDONLY | O_NOFOLLOW);
+  if (fd < 0) { wh_reply(c, "404 Not Found"); return; }
+  if (wh_send_all(c, h, sizeof h - 1) == 0) {
+    char buf[8192]; ssize_t r;
+    while ((r = read(fd, buf, sizeof buf)) > 0) if (wh_send_all(c, buf, (size_t)r) < 0) break;
   }
+  close(fd);
 }
 static void wh_store_page(int c){
   size_t len = strlen(wh_store_html);

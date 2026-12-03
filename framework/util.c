@@ -1,6 +1,7 @@
 /* Shared helpers: the wh.log writer, notifications, byte helpers. */
 #include <fcntl.h>
 #include <stdarg.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include <strings.h>
@@ -9,17 +10,35 @@
 #include <sys/stat.h>
 #include "util.h"
 
+static char g_log_head[1024];
+void wh_log_head(const char* line){
+  size_t o = strlen(g_log_head);
+  snprintf(g_log_head + o, sizeof g_log_head - o, "%s%s", o ? "\n" : "", line);
+  size_t n = strlen(g_log_head);
+  while (n && g_log_head[n-1] == '\n') g_log_head[--n] = 0;
+}
+
 void wh_flog(const char* tag, const char* fmt, ...) {
   char msg[600]; va_list ap; va_start(ap, fmt); vsnprintf(msg, sizeof msg, fmt, ap); va_end(ap);
   size_t n = strlen(msg); while (n && (msg[n-1] == '\n' || msg[n-1] == '\r')) msg[--n] = 0;
   for (size_t i = 0; i < n; i++) if ((unsigned char)msg[i] < 32) msg[i] = ' ';   /* one line per entry */
   struct stat st;
-  if (!stat(WH_LOG_FILE, &st) && st.st_size > WH_LOG_MAX) rename(WH_LOG_FILE, WH_LOG_OLD);
+  int rotated = !stat(WH_LOG_FILE, &st) && st.st_size > WH_LOG_MAX && !rename(WH_LOG_FILE, WH_LOG_OLD);
   int fd = open(WH_LOG_FILE, O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW, 0644);
   if (fd < 0) return;
   char ts[32] = "(no clock)"; time_t t = time(0); struct tm tmv;
   if (localtime_r(&t, &tmv)) strftime(ts, sizeof ts, "%Y-%m-%d %H:%M:%S", &tmv);
-  char line[720]; int l = snprintf(line, sizeof line, "%s [%s] %s\n", ts, tag, msg);
+  char line[720]; int l;
+  /* A fresh wh.log starts with this payload's version, firmware and hub lines,
+   * so the current file alone is enough for a bug report. */
+  for (const char* h = g_log_head; rotated && *h; ) {
+    const char* e = strchr(h, '\n');
+    int hl = (int)(e ? e - h : (ptrdiff_t)strlen(h));
+    l = snprintf(line, sizeof line, "%s [installer] (log rotated) %.*s\n", ts, hl, h);
+    if (l > 0) { ssize_t w = write(fd, line, (size_t)(l < (int)sizeof line ? l : (int)sizeof line - 1)); (void)w; }
+    h += hl + (e ? 1 : 0);
+  }
+  l = snprintf(line, sizeof line, "%s [%s] %s\n", ts, tag, msg);
   if (l > 0) { ssize_t w = write(fd, line, (size_t)(l < (int)sizeof line ? l : (int)sizeof line - 1)); (void)w; }
   close(fd);
 }

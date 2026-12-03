@@ -8,7 +8,10 @@ it with:
 python scripts/whctl.py --host <console-ip> log
 ```
 
-To get the whole log without a PC, open `http://<console-ip>:8098/wh.log` in any
+When the log rotates, the new `wh.log` starts with the payload version, firmware
+and hub lines again, so the current file is always enough for a bug report.
+
+To get the log without a PC, open `http://<console-ip>:8098/wh.log` in any
 browser on your network, or press **Download log** in the Widget Store page
 (`http://<console-ip>:8098/`). Attach that file to bug reports.
 
