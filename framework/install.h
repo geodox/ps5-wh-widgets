@@ -17,9 +17,14 @@ int wh_install_once(pid_t pid, const struct wh_bridge *br, int *reload_out, unsi
  * (WH_RC_NO_GADGET .. WH_RC_CAVE_VERIFY). */
 static inline int wh_rc_transient(int rc){ return rc >= 20 && rc <= 26; }
 
-/* Install into a freshly respawned SceShellUI: wait for libhermes, then run the
- * install (retrying only transient allocation/write failures). Returns the rc,
- * or -1 if a newer resident install took over while we waited. */
+/* wh_install_once, retried: up to 5 tries for transient allocation/write
+ * failures and up to ~10 s while PT_ATTACH fails (another tool attached to the
+ * live ShellUI). Returns the last rc, WH_RC_SUPERSEDED included. */
+int wh_install_retry(pid_t pid, const struct wh_bridge *br, int *reload_out, unsigned my);
+
+/* Install into a freshly respawned SceShellUI: wait for libhermes, then
+ * wh_install_retry. Returns the rc, or -1 if a newer resident install took over
+ * while we waited. */
 int wh_rehook(pid_t np, unsigned my, const struct wh_bridge *br);
 
 /* Rebuild the prelude and swap the hook in place, without restarting SceShellUI

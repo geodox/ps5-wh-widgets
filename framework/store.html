@@ -168,6 +168,7 @@
   <div class="actions">
     <button id="btnRefresh">Refresh</button>
     <button id="btnSources">Sources</button>
+    <button id="btnLog" title="wh.log, for bug reports">Download log</button>
     <button id="btnReload" class="primary">Reload Welcome Hub</button>
   </div>
 </header>
@@ -470,6 +471,7 @@
 
   $('search').oninput = function (e) { state.q = e.target.value; render(); };
   $('btnSources').onclick = function () { $('sourcesPanel').classList.toggle('open'); };
+$('btnLog').onclick = function () { location.href = '/wh.log'; };
   $('btnAddSrc').onclick = async function () {
     var url = $('srcInput').value.trim();
     if (!/^https?:\/\//i.test(url)) { notify('Enter a valid http(s):// widgets.json URL.', 'err'); return; }

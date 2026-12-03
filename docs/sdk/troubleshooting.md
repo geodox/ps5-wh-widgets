@@ -8,6 +8,10 @@ it with:
 python scripts/whctl.py --host <console-ip> log
 ```
 
+To get the whole log without a PC, open `http://<console-ip>:8098/wh.log` in any
+browser on your network, or press **Download log** in the Widget Store page
+(`http://<console-ip>:8098/`). Attach that file to bug reports.
+
 | tag | written by | examples |
 |---|---|---|
 | `[installer]` | the payload | each install step; `start fw=13600007 delta=...`; `no hub delta for FW 13.50 in this build (supported: 11.20, 11.40, 13.20, 13.40, 13.60); not installing`; `skip <folder>: config.json missing`; `glyph file x.png not found`; `install failed (rc=13): evaluateJavaScript prologue mismatch (unsupported firmware?)` |
@@ -79,6 +83,15 @@ built-in one, or a newer one the console downloaded. Each install logs both:
 `no delta for this size` on the `in use` line means this payload has no patch for
 your hub. Report it with your `[installer] start fw=...` line and both `hub`
 lines.
+
+## Widgets paused after a ShellUI restart
+
+If ShellUI (the console's home screen) restarts within a minute of an install, the
+payload assumes the install may have caused it and stops touching ShellUI: no
+reinstall and no widget refresh. A second crash soon after the first can reboot
+the console. The console shows `WHBridge: ShellUI restarted right after install`,
+and `wh.log` has a `crash-loop guard` line. Widgets come back the next time you
+send the payload. Restarts made by `whctl reload` / `install --race` do not count.
 
 ## Widget does not appear
 

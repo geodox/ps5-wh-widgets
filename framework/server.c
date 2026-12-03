@@ -10,8 +10,9 @@
  *   - image types only (.png .jpg .jpeg), <= 1 MB; no listings, no other methods
  *
  * It also carries the loader's log/settings endpoints (/__log, /__wget, /__wset),
- * app launch (/__launch), widget notifications (/__notify), console stats (/__stats) and keeps the hook alive: if ShellUI respawns,
- * it reinstalls before the next focus, it rebuilds the prelude when the widget
+ * app launch (/__launch), widget notifications (/__notify), console stats (/__stats),
+ * the running game (/__game), the log download (/wh.log, LAN) and keeps the hook alive: if ShellUI respawns,
+ * it reinstalls before the next focus (unless the crash-loop guard paused it), it rebuilds the prelude when the widget
  * sources change, and it retires when a newer install bumps the generation file. */
 #include <dirent.h>
 #include <errno.h>
@@ -35,6 +36,7 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include "server.h"
+#include "game.h"
 #include "install.h"
 #include "prelude.h"
 #include "remote.h"
@@ -592,6 +594,23 @@ static void wh_json_str_field(const char* fp, const char* key, char* out, size_t
   }
   out[o] = 0;
 }
+/* GET /wh.log: the rotated log, then the current one, as one download, so a bug
+ * report needs only a browser (no FTP). No Content-Length: the log may grow
+ * while it is sent; the connection close ends the body. */
+static void wh_log_download(int c){
+  static const char h[] = "HTTP/1.0 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\n"
+    "Content-Disposition: attachment; filename=\"wh.log\"\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+  if (wh_send_all(c, h, sizeof h - 1) < 0) return;
+  const char* files[2] = { WH_LOG_OLD, WH_LOG_FILE };
+  char buf[8192];
+  for (int i = 0; i < 2; i++) {
+    int fd = open(files[i], O_RDONLY | O_NOFOLLOW);
+    if (fd < 0) continue;
+    ssize_t r;
+    while ((r = read(fd, buf, sizeof buf)) > 0) if (wh_send_all(c, buf, (size_t)r) < 0) { close(fd); return; }
+    close(fd);
+  }
+}
 static void wh_store_page(int c){
   size_t len = strlen(wh_store_html);
   char h[200];
@@ -763,6 +782,7 @@ static void wh_asset_conn(int c, int is_local){
   if (!path[0] || !strcmp(path, "__store") || !strcmp(path, "__store/")) { g_store_active = time(0); wh_store_page(c); return; }
   if (!strcmp(path, "__store/state") || !strncmp(path, "__store/state?", 14)) { g_store_active = time(0); wh_store_state(c); return; }
   if (!strcmp(path, "__reload") || !strncmp(path, "__reload?", 9)) { wh_reload_action(c); return; }
+  if (!strcmp(path, "wh.log")) { wh_log_download(c); return; }
   if (!is_local) { wh_reply(c, "403 Forbidden"); return; }
   if (!strncmp(path, "__log?", 6)) { wh_log_endpoint(c, path + 6); return; }
   if (!strncmp(path, "__wget?", 7)) { wh_settings_get(c, path + 7); return; }
@@ -770,6 +790,7 @@ static void wh_asset_conn(int c, int is_local){
   if (!strncmp(path, "__launch?", 9)) { wh_launch_action(c, path + 9); return; }
   if (!strncmp(path, "__notify?", 9)) { wh_notify_action(c, path + 9); return; }
   if (!strcmp(path, "__stats") || !strncmp(path, "__stats?", 8)) { wh_stats_action(c); return; }
+  if (!strcmp(path, "__game") || !strncmp(path, "__game?", 7)) { char j[400]; wh_game_json(j, sizeof j); wh_reply_json(c, 200, j); return; }
   if (!strcmp(path, "__backgrounds") || !strncmp(path, "__backgrounds?", 14)) { wh_backgrounds_list(c); return; }
   if (!strncmp(path, "__bg/", 5)) { wh_bg_asset(c, path + 5, range[0] ? range : 0); return; }
   char shown[100]; snprintf(shown, sizeof shown, "%s", path);   /* for refused-request log lines */
@@ -833,6 +854,15 @@ int wh_asset_open(unsigned* gen, const char** why){
   LOG("assets: serving %s on 0.0.0.0:%d (gen %u)\n", WH_WIDGETS_DIR, WH_ASSET_PORT, my);
   return s;
 }
+#define WH_CRASH_WINDOW_S 60
+/* 1 if wh_kill.elf marked a deliberate ShellUI restart in the last 30 s (the
+ * mark is consumed). */
+static int wh_kill_recent(time_t now){
+  struct stat st;
+  if (stat(WH_KILL_MARK, &st)) return 0;
+  unlink(WH_KILL_MARK);
+  return now - st.st_mtime >= 0 && now - st.st_mtime < 30;
+}
 void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, int auto_reload){
   signal(SIGPIPE, SIG_IGN);
   fflush(stdout); fflush(stderr);
@@ -848,6 +878,12 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
   uint64_t candidate = wh_prelude_sig;
   uint64_t candidate_since = 0, next_sample = wh_now_ms() + WH_SAMPLE_MS;
   int attempts = 0, pending_reload = 0;
+  /* Crash-loop guard: a ShellUI restart soon after our install may be ours, and a
+   * second ShellUI crash soon after the first reboots the console. So after such a
+   * restart, stop touching ShellUI (no reinstall, no in-place refresh) until the
+   * payload is sent again. Restarts made by wh_kill.elf (whctl) do not count. */
+  time_t installed_at = time(0);
+  int paused = 0;
   for (;;) {
     struct pollfd pf = { s, POLLIN, 0 };
     int pr = poll(&pf, 1, 250);
@@ -859,7 +895,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
     if (g_manual_reload) {
       g_manual_reload = 0;
       uint64_t sig = wh_widget_fingerprint();
-      if (sig && sig != applied) {
+      if (!paused && sig && sig != applied) {
         wh_flog("assets", "manual reload: refreshing pending widget changes first");
         if (wh_refresh_in_place(shell, br, my) == 0) { applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0; }
       }
@@ -870,7 +906,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
       if (rrc == 0 || rrc < -1) pending_reload = 0;   /* started or non-cooldown failure */
     }
     uint64_t t = wh_now_ms();
-    if (t >= next_sample) {                  /* ~1 Hz by deadline, not by iterations */
+    if (!paused && t >= next_sample) {       /* ~1 Hz by deadline, not by iterations */
       next_sample = t + WH_SAMPLE_MS;
       uint64_t sig = wh_widget_fingerprint();
       if (sig && sig != applied) {
@@ -897,12 +933,22 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
     }
     pid_t np = find_pid("SceShellUI");
     if (np > 0 && np != shell) {             /* ShellUI respawned: our hook is gone with it */
-      wh_flog("installer", "SceShellUI pid %d -> %d, reinstalling", (int)shell, (int)np);
-      int rr = wh_rehook(np, my, br);
-      if (rr < 0) { wh_flog("assets", "server gen %u handed over to a newer install, exiting", my); close(s); _exit(0); }
+      time_t now = time(0);
+      int deliberate = wh_kill_recent(now);
+      wh_flog("installer", "SceShellUI pid %d -> %d%s", (int)shell, (int)np, deliberate ? " (restarted by wh_kill)" : "");
       shell = np;
       applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0;
-      if (rr == 0) { wh_flog("installer", "reinstalled into SceShellUI pid %d", (int)np); notify("WHBridge reinstalled after ShellUI restart  v%s", WH_VERSION); }
+      if (!paused && !deliberate && now - installed_at < WH_CRASH_WINDOW_S) {
+        paused = 1;
+        wh_flog("installer", "crash-loop guard: ShellUI restarted %ds after our install; not reinstalling "
+                "(send the payload again to retry)", (int)(now - installed_at));
+        notify("WHBridge: ShellUI restarted right after install\nWidgets paused to keep the console stable\nDetails: " WH_WIDGETS_DIR "/wh.log");
+      }
+      if (paused) { wh_flog("installer", "reinstall skipped (crash-loop guard)"); continue; }
+      wh_flog("installer", "reinstalling into SceShellUI pid %d", (int)np);
+      int rr = wh_rehook(np, my, br);
+      if (rr < 0) { wh_flog("assets", "server gen %u handed over to a newer install, exiting", my); close(s); _exit(0); }
+      if (rr == 0) { installed_at = time(0); wh_flog("installer", "reinstalled into SceShellUI pid %d", (int)np); notify("WHBridge reinstalled after ShellUI restart  v%s", WH_VERSION); }
       else { wh_flog("installer", "reinstall into pid %d failed rc=%d", (int)np, rr); notify("WHBridge: ShellUI restarted, reinstall failed (rc=%d)", rr); }
       continue;
     }

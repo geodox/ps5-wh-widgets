@@ -2,6 +2,7 @@
  * target, write and verify it, then point the JSI vtable slot at the detour. */
 #include <errno.h>
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -36,7 +37,7 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
   if (!img || !back) { free(img); free(back); free(prelude); return WH_RC_NOMEM; }
   LOG("prelude %zuB cave %zuB\n", plen, cavesz);
   LOG("pid=%d\n", pid);
-  if (sys_ptrace(PT_ATTACH, pid, 0, 0)) { free(img); free(back); free(prelude); return WH_RC_ATTACH; }
+  if (sys_ptrace(PT_ATTACH, pid, 0, 0)) { LOG("attach failed (errno %d)\n", errno); free(img); free(back); free(prelude); return WH_RC_ATTACH; }
   if (waitpid(pid, 0, 0) == -1) { sys_ptrace(PT_DETACH,pid,0,0); free(img); free(back); free(prelude); return WH_RC_ATTACH_WAIT; }
   LOG("attached\n");
   int rc = 0, reload = 0; uint32_t handle = 0; uintptr_t base = 0, scave = 0, hcave = 0, counter = 0, old_h = 0, fn2 = 0, vslot = 0, xcave = 0;
@@ -228,6 +229,23 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out, unsi
   return rc;
 }
 
+int wh_install_retry(pid_t pid, const struct wh_bridge* br, int* reload_out, unsigned my){
+  int rc, tries = 0, busy = 0;
+  for (;;) {
+    if (my && wh_gen_read() > my) return WH_RC_SUPERSEDED;
+    rc = wh_install_once(pid, br, reload_out, my);
+    if (wh_rc_transient(rc) && ++tries < 5) { usleep(300000); continue; }
+    /* PT_ATTACH fails while another tool is attached to ShellUI, e.g. another
+     * payload installing its own hooks after the same respawn: wait it out. */
+    if ((rc == WH_RC_ATTACH || rc == WH_RC_ATTACH_WAIT) && !kill(pid, 0) && ++busy < 20) {
+      if (busy == 1) LOG("ShellUI is busy (attach failed); retrying for up to 10 s\n");
+      usleep(500000);
+      continue;
+    }
+    return rc;
+  }
+}
+
 int wh_rehook(pid_t np, unsigned my, const struct wh_bridge* br){
   uint32_t h = 0; int ready = 0;
   for (int t = 0; t < 150; t++) {            /* up to ~15 s for libhermes to map */
@@ -236,15 +254,9 @@ int wh_rehook(pid_t np, unsigned my, const struct wh_bridge* br){
     usleep(100000);
   }
   if (!ready) return WH_RC_NO_HERMES;
-  int rc = 0, reload = 0;
-  for (int a = 0; a < 5; a++) {
-    if (my && wh_gen_read() > my) return -1;
-    rc = wh_install_once(np, br, &reload, my);
-    if (rc == WH_RC_SUPERSEDED) return -1;
-    if (!wh_rc_transient(rc)) break;   /* retry only allocation/write hiccups */
-    usleep(300000);
-  }
-  return rc;
+  int reload = 0;
+  int rc = wh_install_retry(np, br, &reload, my);
+  return rc == WH_RC_SUPERSEDED ? -1 : rc;
 }
 
 /* Widget sources changed on disk: rebuild the prelude and swap the hook in place.

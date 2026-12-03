@@ -1432,6 +1432,80 @@
     }
   };
 
+  // --- Running game --------------------------------------------------------------
+  // The game running on the console, from the payload's /__game endpoint:
+  // { running: true, titleId: 'PPSA01325', name: 'Astro Bot' } or { running: false }.
+  // A suspended game still counts as running. null when the payload can't be reached.
+  wh.getGame = function () {
+    try {
+      return root
+        .fetch('http://127.0.0.1:8098/__game')
+        .then(function (r) {
+          return r.ok ? r.json() : null;
+        })
+        .then(
+          function (g) {
+            return g && typeof g.running === 'boolean' ? g : null;
+          },
+          function () {
+            return null;
+          }
+        );
+    } catch (e) {
+      return root.Promise.resolve(null);
+    }
+  };
+  // One poll per runtime, shared by every wh.useGame() caller: every 5 s while the
+  // hub (or, in the Control Center, the panel) is shown, and at once when it shows.
+  var GAME_POLL_MS = 5000,
+    gameState = null,
+    gameSig = 'null',
+    gameListeners = [],
+    gameTimer = null,
+    gameShown = null;
+  function gamePoll() {
+    wh.getGame().then(function (g) {
+      var sig = root.JSON.stringify(g);
+      if (sig === gameSig) return;
+      gameSig = sig;
+      gameState = g;
+      gameListeners.slice().forEach(function (f) {
+        f(g);
+      });
+    });
+  }
+  function gameTick() {
+    gameTimer = null;
+    if (!gameListeners.length) return;
+    if (hubState.visible) gamePoll();
+    gameTimer = root.setTimeout(gameTick, GAME_POLL_MS);
+  }
+  // Re-renders with the running game (see wh.getGame); null until the first answer.
+  wh.useGame = function () {
+    var state = React.useState(gameState),
+      setGame = state[1];
+    React.useEffect(function () {
+      gameListeners.push(setGame);
+      if (!gameShown) {
+        var wasVisible = hubState.visible;
+        gameShown = function () {
+          if (hubState.visible && !wasVisible && gameListeners.length) gamePoll();
+          wasVisible = hubState.visible;
+        };
+        hubListeners.push(gameShown);
+      }
+      if (!gameTimer) {
+        gamePoll();
+        gameTimer = root.setTimeout(gameTick, GAME_POLL_MS);
+      } else setGame(gameState);
+      return function () {
+        var i = gameListeners.indexOf(setGame);
+        if (i >= 0) gameListeners.splice(i, 1);
+      };
+    }, []);
+    return state[0];
+  };
+
   // --- Lists ---------------------------------------------------------------------
   // wh.List: the stock scrolling list (vendor ListViewPS over the native list) for
   // pages. The native list owns scrolling and focus; rows bring their own focus

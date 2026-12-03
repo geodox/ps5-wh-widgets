@@ -15,6 +15,7 @@
  *   prelude.c    loader + one section per widget folder (/data/wh-widgets)
  *   install.c    build the code cave, write it, point the vtable slot at it
  *   server.c     HTTP asset/log/settings server + rehook watch
+ *   game.c       the running game, for /__game
  *   main.c       this file: startup and the user-facing summary */
 #include <stdio.h>
 #include <stdlib.h>
@@ -108,12 +109,8 @@ int main(void){
   /* Claim the generation first: a resident older payload stops reinstalling (it
    * checks under the install lock) instead of racing this install. */
   unsigned gen = wh_gen_bump();
-  int reload = 0, rc = 0;
-  for (int a = 0; a < 3; a++) {
-    rc = wh_install_once(pid, br, &reload, gen);
-    if (!wh_rc_transient(rc)) break;
-    usleep(300000);
-  }
+  int reload = 0;
+  int rc = wh_install_retry(pid, br, &reload, gen);
   if (rc == WH_RC_SUPERSEDED) { wh_flog("installer", "an even newer payload took over; exiting"); return rc; }
   if (rc == WH_RC_PRELUDE) { notify("WHBridge failed: widget code"); return 1; }
   if (rc == WH_RC_NOMEM) { notify("WHBridge failed: out of memory"); return 1; }

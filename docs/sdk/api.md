@@ -259,6 +259,32 @@ Launch from a user action (a button press), not on a timer or on mount. Any
 installed widget can launch any URI, so users should only install widgets they
 trust.
 
+## Running game
+
+`wh.useGame()` returns the game running on the console and re-renders when it
+changes. It is most useful in the [Control Center](#control-center), which stays
+open over a game.
+
+```js
+function NowPlaying() {
+  var game = wh.useGame();             // null until the first answer
+  if (!game) return null;
+  return wh.React.createElement(wh.Label, null,
+    game.running ? 'Playing ' + (game.name || game.titleId) : 'No game running');
+}
+```
+
+| field | |
+|---|---|
+| `running` | `true` while a game process exists, also while the game is suspended in the background |
+| `titleId` | the game's title id, such as `PPSA01325` (PS5) or `CUSA00001` (PS4) |
+| `name` | the title from the installed game's metadata, English when it has one; `''` when none was found |
+
+The value is `null` when the payload can't be reached. One shared poll per runtime
+asks the payload every 5 s while the hub or the Control Center panel is shown, and
+at once when it shows. For a one-off read, `wh.getGame()` returns a promise of the
+same object.
+
 ## Notifications
 
 ```js
