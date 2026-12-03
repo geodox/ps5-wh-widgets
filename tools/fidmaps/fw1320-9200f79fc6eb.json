@@ -1,0 +1,293 @@
+{
+  "fw": 1320,
+  "source_sha1": "9200f79fc6eb3a106298384df449de87bd11b002",
+  "ref_sha1": "12c6c475d9c4dc8a7166b8f379e236671dce85cb",
+  "targets": [
+    {
+      "name": "(lock A)",
+      "fid_1320": 5916,
+      "hook": "lock",
+      "fid": 5919,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (22 insns); all numbers identical; editing/repeat key handler, ends `LoadConstTrue; Ret`",
+      "params": {
+        "frameSize_ok": true
+      }
+    },
+    {
+      "name": "(lock B)",
+      "fid_1320": 19960,
+      "hook": "lock",
+      "fid": 19635,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (21 insns); all numbers identical; editing/repeat key handler, ends `LoadConstTrue; Ret`",
+      "params": {
+        "frameSize_ok": true
+      }
+    },
+    {
+      "name": "__whWidgetMap",
+      "fid_1320": 7374,
+      "hook": "global",
+      "fid": 7300,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (56 insns); numbers moved: LoadConstUInt8@203 arg1 175->171; WIDGET_MAP export true; require=param3 true",
+      "params": {
+        "inj": [
+          {
+            "name": "__whWidgetMap",
+            "valReg": 1,
+            "at": null
+          },
+          {
+            "name": "__whRequire",
+            "valReg": 7,
+            "at": 12
+          }
+        ]
+      }
+    },
+    {
+      "name": "__whSizeDown",
+      "fid_1320": 19931,
+      "hook": "sizeStep",
+      "fid": 19606,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (21 insns); all numbers identical; Math.max true",
+      "params": {
+        "at": 46,
+        "env": 0,
+        "res": 2,
+        "s": [
+          1,
+          3,
+          4,
+          3
+        ],
+        "slot": 22
+      }
+    },
+    {
+      "name": "__whSizeUp",
+      "fid_1320": 19932,
+      "hook": "sizeStep",
+      "fid": 19607,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (73 insns); all numbers identical; Math.min true FULL true",
+      "params": {
+        "at": 71,
+        "env": 2,
+        "res": 8,
+        "s": [
+          0,
+          1,
+          7,
+          1
+        ],
+        "slot": 22
+      }
+    },
+    {
+      "name": "__whScrollTo",
+      "fid_1320": 19985,
+      "hook": "prefix",
+      "fid": 19660,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (27 insns); all numbers identical; scroll ref .current/.start/.end true",
+      "params": {
+        "frame": 0,
+        "prologue_ok": true,
+        "envDepth": 1,
+        "envSlot": 4
+      }
+    },
+    {
+      "name": "__whLayoutResize",
+      "fid_1320": 1674,
+      "hook": "prefix",
+      "fid": 1642,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (81 insns); all numbers identical; Array.fill true",
+      "params": {
+        "frame": 6,
+        "prologue_ok": true
+      }
+    },
+    {
+      "name": "__whFind",
+      "fid_1320": 1665,
+      "hook": "prefix",
+      "fid": 1633,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (19 insns); all numbers identical; returns {id,position,size} true",
+      "params": {
+        "frame": 5,
+        "prologue_ok": true
+      }
+    }
+  ],
+  "modules": [
+    {
+      "name": "stockFrame",
+      "id_1320": 106,
+      "fid_1320": 1186,
+      "id": 102,
+      "fid": 1168,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (178 insns); numbers moved: LoadConstUInt8@133 arg1 25->24, LoadConstInt@488 arg1 580->578, LoadConstUInt8@508 arg1 47->46, LoadConstInt@554 arg1 582->580, LoadConstInt@574 arg1 1334->1325, LoadConstInt@606 arg1 568->566, LoadConstInt@641 arg1 1336->1327, LoadConstInt@657 arg1 1337->1328; anchors optionsMenuRef, onPressEdit, renderTemplate, templateFocusable"
+    },
+    {
+      "name": "stockHeader",
+      "id_1320": 77,
+      "fid_1320": 922,
+      "id": 77,
+      "fid": 922,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (123 insns); numbers moved: LoadConstUInt8@396 arg1 94->93, LoadConstUInt8@413 arg1 21->26"
+    },
+    {
+      "name": "miniWidgets",
+      "id_1320": 199,
+      "fid_1320": 2018,
+      "id": 194,
+      "fid": 1968,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (104 insns); all numbers identical; anchors WIDGET_MAP, WIDGET_CONFIGS, WIDGET_PRIORITY, TRANSFERS, PS_PLUS, HIGHLIGHTS, newWidget"
+    },
+    {
+      "name": "widgetTelemetry",
+      "id_1320": 145,
+      "fid_1320": 1539,
+      "id": 143,
+      "fid": 1516,
+      "confidence": 0.97,
+      "evidence": "aligned match sim=0.989 (runner-up F7292 0.111); +0/-4 insns [- GetById r10 r9 _ \"COMMUNITY_ACTIVITY\" | - LoadConstString r9 \"isCommunityActivityWidgetEnabled\" | - PutOwnByVal r3 r9 r10 # | - GetById r9 r5 _ \"default\"]; anchors widgetConfiguration, widgetEncodedLayout, widgetInfo, CODES"
+    },
+    {
+      "name": "widgetIds",
+      "id_1320": 17,
+      "fid_1320": 128,
+      "id": 17,
+      "fid": 128,
+      "confidence": 0.97,
+      "evidence": "aligned match sim=0.985 (runner-up F1713 0.315); +1/-1 insns [+ LoadConstString r1 \"community\" | - LoadConstString r1 \"community activity\"]; anchors EDITABLE, FRIENDS_ONLINE, TROPHY_SUMMARY, ONBOARDING"
+    },
+    {
+      "name": "editTitles",
+      "id_1320": 383,
+      "fid_1320": 5162,
+      "id": 375,
+      "fid": 4978,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (88 insns); all numbers identical; anchors msgid_discover_tips, msgid_playstation_store"
+    },
+    {
+      "name": "editIcons",
+      "id_1320": 1938,
+      "fid_1320": 20067,
+      "id": 1901,
+      "fid": 19742,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (83 insns); all numbers identical; anchors battery_full, feeds_activities, ps_store, app_media_gallery"
+    },
+    {
+      "name": "editDescs",
+      "id_1320": 1939,
+      "fid_1320": 20068,
+      "id": 1902,
+      "fid": 19743,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (88 insns); all numbers identical; anchors msgid_learn_new_features, msgid_show_ps_store"
+    },
+    {
+      "name": "mainNavigator",
+      "id_1320": 1068,
+      "fid_1320": 12589,
+      "id": 1061,
+      "fid": 12490,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (93 insns); numbers moved: LoadConstInt@146 arg1 764->752, LoadConstInt@210 arg1 2100->2091, LoadConstInt@226 arg1 785->782, LoadConstInt@264 arg1 2110->2101, LoadConstInt@280 arg1 2115->2106, LoadConstInt@296 arg1 276->275; anchors accessibilitySpeakOnSceneChangeEnabled, Root, StackNavigatorPS"
+    },
+    {
+      "name": "hubSdk",
+      "id_1320": 32,
+      "fid_1320": 345,
+      "id": 32,
+      "fid": 345,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (74 insns); all numbers identical; anchors HubAppContext, HubAppContextProvider, isFromHubSDK, useHubConfig"
+    },
+    {
+      "name": "dateFormats",
+      "id_1320": 319,
+      "fid_1320": 3101,
+      "id": 318,
+      "fid": 3112,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (59 insns); numbers moved: LoadConstUInt8@175 arg1 44->43; anchors getFormats, registerDateTimeFormatChangeHandler, dateTimeFormatChanged, timeFormat"
+    },
+    {
+      "name": "hubSettingsFollowedGames",
+      "id_1320": 2126,
+      "fid_1320": 22004,
+      "id": 2117,
+      "fid": 21917,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (103 insns); all numbers identical; anchors msgid_followed_games, msgid_follow_new_games, Follow"
+    },
+    {
+      "name": "hubSettingsShowcaseMode",
+      "id_1320": 2127,
+      "fid_1320": 22009,
+      "id": null,
+      "fid": 21898,
+      "confidence": 0.5,
+      "evidence": "aligned match sim=0.990 (runner-up F21917 0.990); +1/-1 insns [+ CreateClosure r3 r3 F:d679687c9607bf15 | - CreateClosure r3 r3 F:827a423c640c2911]; REJECTED: margin < 0.05; anchor fallback: 0 modules have every anchor"
+    },
+    {
+      "name": "editMenu",
+      "id_1320": 1937,
+      "fid_1320": 20041,
+      "id": 1900,
+      "fid": 19716,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (189 insns); numbers moved: LoadConstUInt8@404 arg1 23->22, LoadConstInt@416 arg1 383->375, LoadConstInt@436 arg1 1938->1901, LoadConstUInt8@473 arg1 47->46, LoadConstUInt8@497 arg1 21->26, LoadConstInt@509 arg1 1939->1902; anchors msgid_must_minimum_widgets_enabled, edit-menu, itemActiveDisabled"
+    },
+    {
+      "name": "jsxRuntime",
+      "id_1320": 3,
+      "fid_1320": 17,
+      "id": 3,
+      "fid": 17,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (9 insns); all numbers identical; anchors DkKR87qr"
+    },
+    {
+      "name": "psBackgrounds",
+      "id_1320": 298,
+      "fid_1320": 2952,
+      "id": 297,
+      "fid": 2964,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (32 insns); numbers moved: LoadConstInt@102 arg1 299->298; anchors NUMBER_OF_ANIMATED_BACKGROUNDS, NUMBER_OF_STATIC_BACKGROUNDS, ps-animated-"
+    },
+    {
+      "name": "gamesBackgrounds",
+      "id_1320": 301,
+      "fid_1320": 2986,
+      "id": 300,
+      "fid": 2998,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (38 insns); numbers moved: LoadConstInt@102 arg1 299->298, LoadConstInt@117 arg1 1045->1039; anchors games-, gamesBackgroundPath"
+    },
+    {
+      "name": "bgStore",
+      "id_1320": 208,
+      "fid_1320": 2144,
+      "id": 204,
+      "fid": 2118,
+      "confidence": 0.99,
+      "evidence": "unique normalized match (42 insns); all numbers identical; anchors home:backgroundImagePath:update, home:backgroundImagePath:clear, videoUri"
+    }
+  ]
+}

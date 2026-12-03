@@ -54,7 +54,8 @@ for (const f of fs.readdirSync(MAPS).filter(f => /^fw\d{4}(-[\w.]+)?\.json$/.tes
   if (!f.startsWith(`fw${fw}.`) && !f.startsWith(`fw${fw}-`)) throw new Error(`${f}: map says fw ${map.fw}`);
   const hub = dumpBySha.get(map.source_sha1);
   if (!hub) throw new Error(`${f}: no hub dump with sha1 ${map.source_sha1} in ${DUMPS}`);
-  if (rows.some(r => r.sha === map.source_sha1)) throw new Error(`${f}: another map already covers hub ${map.source_sha1}`);
+  // One hub build can ship on several firmwares (each gets its own map), but only once per firmware.
+  if (rows.some(r => r.fw === fw && r.sha === map.source_sha1)) throw new Error(`${f}: another fw${fw} map already covers hub ${map.source_sha1}`);
   if (rows.filter(r => r.fw === fw).length >= MAX_PER_FW) throw new Error(`fw${fw}: more than ${MAX_PER_FW} hub builds`);
   const src = fs.readFileSync(hub);
   const { blob, ops } = makeDelta(src, buildBridge(hub, map, () => {}));

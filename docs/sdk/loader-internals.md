@@ -350,7 +350,9 @@ bash framework/build.sh                    # out/wh_bridge.elf, out/wh_kill.elf,
 Each `tools/fidmaps/fw<NNNN>.json` or `fw<NNNN>-<tag>.json` is one supported hub
 build. A second hub build of a firmware gets a tagged map; the tag is the first 12
 hex digits of its dump's SHA-1, as in `fw1360-9200f79fc6eb.json`. A firmware can
-have up to 10. `build_deltas.js`
+have up to 10. One hub build can also ship on several firmwares: each firmware
+then gets its own copy of the map with its `fw` changed, as in
+`fw1320-9200f79fc6eb.json` and `fw1360-9200f79fc6eb.json`. `build_deltas.js`
 finds each map's hub dump in `dumps/` by the map's `source_sha1`, builds the
 bridge with `tools/build_bridge_hbc.js`, turns it into a delta with
 `tools/make_delta.js` (which verifies the rebuild byte-exact) and writes the table

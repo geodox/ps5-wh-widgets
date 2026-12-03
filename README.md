@@ -89,7 +89,7 @@ The payload and loader have been run on-console: the hook installs into SceShell
 | :--- | :--- | :--- |
 | **11.20** | 1 | Verified on-console. |
 | **11.40** | 1 | Verified on-console. |
-| **13.20** | 1 | Verified on-console. |
+| **13.20** | 2 | Verified on-console on the over-the-air build. The built-in build appears to be the same as 13.60's built-in hub and uses that patch; not yet confirmed on a 13.20 console. |
 | **13.40** | 1 | Verified on-console. |
 | **13.60** | 2 | Verified on-console on both builds. |
 
