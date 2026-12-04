@@ -19,6 +19,7 @@
     { port: 8082, name: 'Garlic Save Manager' },
     { port: 8084, name: 'Payload Manager' },
     { port: 8095, name: 'Dump Forge' },
+    { port: 8097, name: 'PS5 Dumper' },
     { port: 8099, name: 'Discord NG' },
     { port: 8765, name: 'NeoEnabler' },
     { port: 8770, name: 'PS4Mount' },
