@@ -16,6 +16,8 @@
  *               later install recognise (and replace) our own hook
  *   CV_NEEDLE   hub signature string the match helper scans for
  *   CV_MATCH    choose_buffer helper (content-detects the hub)
+ *   CV_UNMATCH  a hub no delta matched: data pointer, size, count (the helper
+ *               writes it; the resident payload builds a delta for it, hubauto.c)
  *   CV_PRELUDE  loader + widget sections (NUL-terminated), to the end */
 #ifndef WH_CAVE_H
 #define WH_CAVE_H
@@ -39,8 +41,9 @@
 #define CV_SIG     0x320   /* "WHBRIDGE", bridge len, bridge FNV-1a64, version */
 #define CV_NEEDLE  0x340   /* hub signature string ("widget:customTemplates") */
 #define CV_MATCH   0x360   /* choose_buffer helper (content-detects the hub) */
+#define CV_UNMATCH 0x5e0   /* unmatched hub: data ptr, size, count (3 x u64) */
 #define CV_PRELUDE 0x600   /* spliced loader + widget JS */
-#define WH_SIG_VER 2       /* 2: delta chain, choose before the prelude */
+#define WH_SIG_VER 3       /* 2: delta chain, choose before the prelude; 3: unmatched-hub slot */
 
 /* Install return codes. The numbers are shown to users ("rc=NN" in the
  * notification and wh.log) and documented in docs/sdk/troubleshooting.md, so

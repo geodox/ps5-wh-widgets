@@ -7,6 +7,10 @@
 
 struct wh_bridge;
 
+/* Address of the cave the last successful install wrote into SceShellUI
+ * (cave.h layout; 0 = none yet). */
+extern uintptr_t wh_cave_addr;
+
 /* One full install into SceShellUI `pid`, under the cross-process install lock.
  * Returns a WH_RC_* code (WH_OK = installed) and sets *reload_out when an earlier
  * hook of ours was replaced. `my` is the caller's generation: WH_RC_SUPERSEDED

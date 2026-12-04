@@ -35,16 +35,18 @@ There is nothing else to install: the widget loader lives inside the payload. It
 
 ### Payload Manager (custom source)
 
-[PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) can install and update the payload from this repository's catalog ([`repo.json`](repo.json)):
+[PS5 Payload Manager](https://github.com/itsPLK/ps5-payload-manager) can install and update the payload from the [geodox-payloads](https://github.com/geodox/geodox-payloads) source:
 
 1. Open Payload Manager, then **Settings** (gear icon) > **Manage Sources**.
 2. Choose **Add Source**, paste this URL and press **Add**:
 
    ```text
-   https://raw.githubusercontent.com/geodox/ps5-wh-widgets/main/repo.json
+   https://raw.githubusercontent.com/geodox/geodox-payloads/main/repo.json
    ```
 
-3. Find **Welcome Hub Bridge** (source "Welcome Hub") and install it.
+3. Find **Welcome Hub Bridge** (source "geodox") and install it.
+
+If you added the old `ps5-wh-widgets/main/repo.json` source, remove it and add this one: the old one no longer gets updates.
 
 ### Manual
 
@@ -83,9 +85,9 @@ Custom backgrounds appear at the start of the **From PlayStation** list and are 
 
 The payload and loader have been run on-console: the hook installs into SceShellUI, both sample widgets render inside the native hub frame, settings persist, and a widget source change is rebuilt and swapped in place without restarting the shell.
 
-**Firmware and hub builds:** each firmware ships its own Welcome Hub, and consoles on the same firmware can run different hub builds: the one built into the firmware, or a newer one the console downloaded over the air. The payload carries one patch per supported hub build, and at install time picks the one that matches your console's hub.
+**Firmware and hub builds:** each firmware ships its own Welcome Hub, and consoles on the same firmware can run different hub builds: the one built into the firmware, or a newer one the console downloaded over the air. The payload carries one patch per known hub build, and at install time picks the one that matches your console's hub. On a supported firmware, a hub build it has no patch for is patched on the console itself: the first time the hub opens it runs stock, the payload builds a patch from the hub's own code (a second or two), saves it in `/data/wh-widgets/hubs/`, and reloads the hub with widgets. Nothing on disk is changed: like every patch, it only exists in ShellUI's memory.
 
-| Firmware | Hub builds supported | Status |
+| Firmware | Hub builds shipped | Status |
 | :--- | :--- | :--- |
 | **11.20** | 1 | Verified on-console. |
 | **11.40** | 1 | Verified on-console. |
@@ -93,11 +95,11 @@ The payload and loader have been run on-console: the hook installs into SceShell
 | **13.40** | 1 | Verified on-console. |
 | **13.60** | 2 | Verified on-console on both builds. |
 
-On any other firmware the payload does not install. It shows `WHBridge failed: FW x.yy not supported yet` with the supported list, rather than loading and silently showing no widgets. On a supported firmware, the hub is only patched if it is byte-for-byte one of the builds a patch was made from; any other build is left stock. Each install writes the hub builds it found to `wh.log` (`hub in use ...` / `hub built in ...`), so you can see whether yours matched; see [Troubleshooting](docs/sdk/troubleshooting.md#firmware-not-supported).
+On any other firmware the payload does not install. It shows `WHBridge failed: FW x.yy not supported yet` with the supported list, rather than loading and silently showing no widgets. On a supported firmware, a shipped patch is used only if the hub is byte-for-byte the build it was made from. Any other build is patched on the console, as long as the functions the patch hooks are unchanged; if they changed, the hub is left stock and the console says `this Welcome Hub build could not be patched`. On-console patching was verified on 13.20 by withholding the shipped patch: the patch built on the console was byte-identical to it. Each install writes the hub builds it found to `wh.log` (`hub in use ...` / `hub built in ...`), so you can see whether yours matched; see [Troubleshooting](docs/sdk/troubleshooting.md#firmware-not-supported).
 
 ### Help Support Your Firmware
 
-Adding a firmware, or another hub build for a supported firmware, needs a dump of that stock hub. If your firmware is supported but your hub was left stock, the `hub in use` line in `wh.log` says `no delta for this size`: include that line and your `start fw=...` line in the issue. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
+Adding a firmware, or a hub build the console could not patch itself, needs a dump of that stock hub. If your firmware is supported but your hub was left stock, `wh.log` has a `hub patch failed: ...` line: include it, the `hub in use` line and your `start fw=...` line in the issue. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
 
 ```text
 python scripts/dump_hub.py --host <console-ip> --out .
@@ -195,7 +197,6 @@ sample-widgets/ example widget projects
 scripts/        whctl (deploy, install, logs) and console/toolchain helpers
 tools/          HBC, detour and payload build utilities, per-firmware maps (fidmaps/), tests/
 img/            screenshots and documentation images
-repo.json       Payload Manager custom source (payload catalog)
 ```
 
 ## 📸 Community Showcase

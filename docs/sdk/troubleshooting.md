@@ -73,19 +73,26 @@ it shows `WHBridge failed: FW x.yy not supported yet` with the supported list,
 writes the same to `wh.log`, and installs nothing. To help add your firmware, see
 [Help support your firmware](../../README.md#help-support-your-firmware).
 
-If the firmware is supported but no `[hub]` lines ever appear after signing out
-and back in, your hub is not the exact build the patch was made from, so the hub
-was left stock. Consoles on one firmware can run different hub builds: the
-built-in one, or a newer one the console downloaded. Each install logs both:
+Consoles on one firmware can run different hub builds: the built-in one, or a
+newer one the console downloaded. Each install logs both:
 
 ```text
 [installer] hub in use (over-the-air): 13.3.0+14523 ota commit ed231ccc070d (/mnt/rnps/apps/NPXS40063), HBC 3561324 B: size matches hub build 1/1
-[installer] hub built in (not used): 13.0.0+13962 release commit 494255f1af84 (/system_ex/rnps/apps/NPXS40063), HBC 3541632 B: no delta for this size
+[installer] hub built in (not used): 13.0.0+13962 release commit 494255f1af84 (/system_ex/rnps/apps/NPXS40063), HBC 3541632 B: no delta for this size (patched on the console when the hub opens)
 ```
 
-`no delta for this size` on the `in use` line means this payload has no patch for
-your hub. Report it with your `[installer] start fw=...` line and both `hub`
-lines.
+`no delta for this size` on the `in use` line means this payload ships no patch
+for your hub, so the console makes one. The first time the hub opens it runs
+stock, the console shows `WHBridge: new Welcome Hub build / Patching it on the
+console...`, then `Welcome Hub patched on this console` and the hub reloads with
+widgets. The patch is saved in `/data/wh-widgets/hubs/` and used from the next
+payload start on (`size matches hub build N/N (patched on this console)`). A new
+payload version rebuilds it once. `wh.log` has the steps under `[hubpatch]`.
+
+If the console shows `this Welcome Hub build could not be patched`, the hub stays
+stock. `wh.log` says why (`hub patch failed: ...`), usually a hooked function
+that changed in that build. Report it with that line, your
+`[installer] start fw=...` line and both `hub` lines.
 
 ## Widgets paused after a ShellUI restart
 

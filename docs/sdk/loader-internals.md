@@ -19,7 +19,9 @@ structure) live in `docs/INTERNALS.md`, which is kept locally and not published.
    describes the changed hub bytecode for one hub build. The installer chains the
    firmware's deltas; when the hub loads, the detour takes the first whose hub size
    and header hash match the console's hub and rebuilds the bridge HBC inside
-   ShellUI from the hub's own copy. A hub that matches none runs stock.
+   ShellUI from the hub's own copy. A hub that matches none runs stock, and the
+   payload builds a delta for it on the console (see
+   [On-console hub patching](#on-console-hub-patching)).
    A delta is a list of ops: copy a run of the hub's bytes, insert literal bytes, or
    copy function headers with their bytecode and info offsets shifted. The bridge's
    new strings and longer hooked bodies move every function, so without the header
@@ -363,12 +365,53 @@ committed or distributed (`dumps/` is git-ignored). Only the maps are.
 and the order of that table is part of the output format. Function ids, registers
 and offsets all come from the map, because they move between firmware builds.
 
+`framework/hubpatch_data.h` is generated too, but only when the hooks or the hub
+modules in `tools/fid_match.js` change: `node tools/gen_hubpatch_data.js
+dumps/hub_fw1320_<hash>.hbc` (the 13.20 reference dump). It holds the opcode
+table and, for each hooked function, the SHA-1 of its normalized instruction
+stream and its anchor positions. No Sony bytecode goes into it.
+
+## On-console hub patching
+
+A hub build no shipped delta covers is patched on the console:
+
+1. The detour finds no matching delta, so the hub runs stock. It stores the hub's
+   data pointer and size in the cave's `CV_UNMATCH` slot and bumps a count.
+2. The resident payload (`hubauto.c`) checks that slot about once a second. On a
+   new hub it copies the bytecode out of ShellUI (read only) and checks it is
+   complete: HBC v89, the header's file length, and the SHA-1 footer.
+3. `hubpatch.c` builds the delta. It is a C port of the PC chain:
+   - `fid_match.js` normalization finds each hooked function by the SHA-1 in
+     `hubpatch_data.h`. The match must be exact and unique, so the reference
+     instruction positions apply as they are. The same checks as the PC matcher
+     then derive the per-hook operands (scratch registers dead, anchors where
+     expected, and so on).
+   - The hub modules are found by their anchor strings: the one module whose
+     closure tree has every anchor.
+   - `build_bridge_hbc.js` and `hbc_rebuild.js` build the bridge.
+   - `make_delta.js` encodes it, and the delta is applied once and compared
+     byte for byte.
+   Any doubt fails the build and the hub stays stock.
+4. The delta and module table go into the bridge table like a shipped one. They
+   are saved as `/data/wh-widgets/hubs/hub-<hash>-<size>.whd`. The payload
+   reinstalls in place and reloads the hub, which then takes the bridge.
+
+At startup, `.whd` files from the same payload version are loaded with the
+shipped deltas. A file from another version, or for a hub a shipped delta now
+covers, is deleted. A failed hub is not retried until the payload restarts. A
+patch takes about a second on the console.
+
+`tools/tests/hubpatch_test.js` runs the patcher natively on every dump with a map
+and requires the same functions, the same module ids and a byte-identical delta
+to `build_deltas.js`. It also refuses a corrupted hub and fuzzes the parser. See
+`tools/tests/README.md`.
+
 ## Adding a firmware or hub build
 
-The steps are the same for a new firmware and for a hub build a supported
-firmware's map does not cover. In the second case the log shows the bridge
-installed (`INSTALLED`) but no `[hub]` lines, and the console's hub dump has a
-SHA-1 that no map's `source_sha1` names.
+The steps are the same for a new firmware and for a hub build the console could
+not patch itself (`hub patch failed: ...` in `wh.log`). A hub build the console
+patches needs no map. Shipping one anyway saves the first stock load and the
+reload.
 
 1. **Dump the stock hub.** Reboot without loading `wh_bridge.elf`, open the
    Welcome Hub, then `python scripts/dump_hub.py --host <ip> --out dumps`. A
@@ -394,3 +437,5 @@ SHA-1 that no map's `source_sha1` names.
 * `tools/tests/match_test.c` runs the generated detour natively against a real hub
   + bridge + delta, with other hubs' deltas ahead of it in the chain. See
   `tools/tests/README.md`.
+* `tools/tests/hubpatch_test.js` checks the on-console patcher against
+  `build_deltas.js` on every dump: same functions, modules and delta bytes.

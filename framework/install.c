@@ -21,6 +21,8 @@
 #include "util.h"
 #include "wh_detour.h"
 
+uintptr_t wh_cave_addr = 0;
+
 /* br->delta (tools/make_delta.js): the detour rebuilds the bridge from the hub's
  * own bytecode, so the payload never carries the full bridge HBC */
 static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out){
@@ -135,6 +137,7 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
         put64(img+CV_MATCH+WH_M_DELTA, xcave);     /* hub found -> verify + rebuild bridge */
         put64(img+CV_MATCH+WH_M_SELECT, S+CV_PRELUDE+wh_prelude_selpos);   /* hub index digit */
         put64(img+CV_MATCH+WH_M_BSIZE, S+CV_BSIZE+8);                      /* bridge size slot */
+        put64(img+CV_MATCH+WH_M_UNMATCH, S+CV_UNMATCH);                    /* hub no delta matched */
         memcpy(img+CV_NEEDLE, WH_NEEDLE, WH_NEEDLE_LEN);
         put64(img+CV_DET+WH_C_CTR_A,  S+CV_CTR);
         put64(img+CV_DET+WH_C_CTR_B,  S+CV_CTR);
@@ -179,6 +182,7 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
       (long)base,(long)scave,(long)hcave,(long)counter,(long)vslot);
   if (sys_ptrace(PT_DETACH,pid,0,0)) LOG("detach failed\n"); else LOG("detached\n");
   LOG("done rc=%d\n", rc);
+  if (!rc) wh_cave_addr = scave;
   if (rc) {
     const char* why = rc==WH_RC_NO_HERMES ? "libhermes not loaded in ShellUI" : rc==WH_RC_NO_BASE ? "libhermes base not found"
       : rc==WH_RC_READ ? "could not read ShellUI memory" : rc==WH_RC_NO_HOOKPOINT ? "could not locate evaluateJavaScript (unsupported firmware?)"

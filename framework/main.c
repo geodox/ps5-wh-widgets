@@ -10,6 +10,8 @@
  * Sources:
  *   util.c       log file, notifications, byte/path helpers
  *   bridge.c     per-firmware delta table
+ *   hubpatch.c   build a delta for an unknown hub build from its own bytecode
+ *   hubauto.c    run hubpatch.c on the console for such a hub, cache the result
  *   remote.c     find/attach/read/write/map in another process
  *   hookpoint.c  find evaluateJavaScript + its JSI vtable slot in libhermes
  *   prelude.c    loader + one section per widget folder (/data/wh-widgets)
@@ -26,6 +28,7 @@
 #include <ps5/kernel.h>
 #include "bridge.h"
 #include "cave.h"
+#include "hubauto.h"
 #include "install.h"
 #include "prelude.h"
 #include "remote.h"
@@ -68,10 +71,13 @@ static uint32_t log_hub(const char* dir, const char* role, const struct wh_bridg
   if (fd < 0) return 0;
   if (read(fd, h, sizeof h) == (ssize_t)sizeof h && !memcmp(h, "RNPSHEDR", 8)) memcpy(&hbc, h + 0x24, 4);
   close(fd);
-  char match[64] = "no delta for this size";
+  char match[96] = "no delta for this size (patched on the console when the hub opens)";
   if (!br) snprintf(match, sizeof match, "firmware not supported");
   else for (size_t i = 0; i < br->n; i++)
-    if (hbc && br->hubs[i].hub_size == hbc) { snprintf(match, sizeof match, "size matches hub build %zu/%zu", i + 1, br->n); break; }
+    if (hbc && br->hubs[i].hub_size == hbc) {
+      snprintf(match, sizeof match, "size matches hub build %zu/%zu%s", i + 1, br->n, br->hubs[i].local ? " (patched on this console)" : "");
+      break;
+    }
   commit[12] = 0;   /* 12 hex digits are enough to tell builds apart */
   char line[400];
   snprintf(line, sizeof line, "hub %s: %s %s commit %s (%s), HBC %u B: %s", role, ver[0] ? ver : "?",
@@ -97,7 +103,8 @@ int main(void){
   char head[64];
   snprintf(head, sizeof head, "WHBridge %s, fw=%08x", WH_VERSION, fw);
   wh_log_head(head);
-  const struct wh_bridge* br = wh_bridge_for_fw(fw);
+  struct wh_bridge* br = wh_bridge_for_fw(fw);
+  if (br) wh_hubauto_load(br);   /* hub builds this console patched before */
   log_hubs(br);
   if (!br) {
     /* No delta for this hub: the hook would only run the stock hub. Say so

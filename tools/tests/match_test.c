@@ -56,6 +56,8 @@ int main(int argc, char** argv) {
   put64(code + WH_M_DELTA, (uint64_t)blobs[0]);
   put64(code + WH_M_SELECT, (uint64_t)sel);
   put64(code + WH_M_BSIZE, (uint64_t)&bsize);
+  uint64_t unm[3] = { 0, 0, 0 };                      /* cave.h CV_UNMATCH: data, size, count */
+  put64(code + WH_M_UNMATCH, (uint64_t)unm);
   void* (*match)(void*, void*) = (void* (*)(void*, void*))code;
 
   Buf bsrc = { VT, src, sn }, bbr = { VT, dst, dsz }, bsmall = { VT, src, 1000 };
@@ -84,14 +86,18 @@ int main(int argc, char** argv) {
   /* 4: other hub (source hash differs) -> source, mismatch counted */
   src[20] ^= 0x55; r = match(&hsrc, &hbr);
   uint64_t mm = get64(mine + 64);
-  printf("hash mismatch  -> %s, mismatch=%llu\n", r == &hsrc ? "source (ok)" : "WRONG", (unsigned long long)mm);
-  fails += (r != &hsrc) + (mm != 1); src[20] ^= 0x55;
+  int rec = unm[0] == (uint64_t)src && unm[1] == sn && unm[2] == 1;
+  printf("hash mismatch  -> %s, mismatch=%llu, unmatched hub %s\n", r == &hsrc ? "source (ok)" : "WRONG",
+         (unsigned long long)mm, rec ? "recorded (ok)" : "NOT RECORDED");
+  fails += (r != &hsrc) + (mm != 1) + !rec; src[20] ^= 0x55;
 
   /* 5: size differs -> source */
   bsrc.size = sn - 1; r = match(&hsrc, &hbr); bsrc.size = sn;
   mm = get64(mine + 64);
-  printf("size mismatch  -> %s, mismatch=%llu\n", r == &hsrc ? "source (ok)" : "WRONG", (unsigned long long)mm);
-  fails += (r != &hsrc) + (mm != 2);
+  rec = unm[1] == sn - 1 && unm[2] == 2;
+  printf("size mismatch  -> %s, mismatch=%llu, unmatched hub %s\n", r == &hsrc ? "source (ok)" : "WRONG",
+         (unsigned long long)mm, rec ? "recorded (ok)" : "NOT RECORDED");
+  fails += (r != &hsrc) + (mm != 2) + !rec;
 
   printf(fails ? "FAILED (%d)\n" : "ALL OK\n", fails);
   return fails != 0;

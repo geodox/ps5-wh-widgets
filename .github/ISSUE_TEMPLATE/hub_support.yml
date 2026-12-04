@@ -1,5 +1,5 @@
 name: Firmware or hub build support
-description: Your firmware is not supported, or your Welcome Hub was left stock ("no delta for this size")
+description: Your firmware is not supported, or your Welcome Hub could not be patched ("hub patch failed")
 labels: ["firmware"]
 body:
   - type: markdown
@@ -20,7 +20,7 @@ body:
     id: lines
     attributes:
       label: wh.log lines
-      description: Paste the `start fw=...` line (or the `not supported` line) and the `hub in use` / `hub built in` lines from `wh.log` (`http://<ps5-ip>:8098/wh.log`).
+      description: Paste the `start fw=...` line (or the `not supported` line), the `hub in use` / `hub built in` lines and any `hub patch failed` line from `wh.log` (`http://<ps5-ip>:8098/wh.log`).
       render: text
     validations:
       required: true

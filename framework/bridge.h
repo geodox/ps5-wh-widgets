@@ -19,6 +19,7 @@ struct wh_hub {
   const char *hubmods;      /* hub module ids by name: a JS object literal
                              * (tools/fid_match.js) the prelude picks by hub index
                              * as globalThis.__wh_hubmods */
+  int local;                /* built on this console (hubauto.c), not shipped */
 };
 
 struct wh_bridge {
@@ -31,8 +32,17 @@ struct wh_bridge {
 };
 
 /* The bridge for kernel firmware version `fw` (kernel_get_fw_version()), or NULL
- * when this payload has no delta for it. */
-const struct wh_bridge *wh_bridge_for_fw(uint32_t fw);
+ * when this payload has no delta for it. Built in, plus what hubauto.c adds. */
+struct wh_bridge *wh_bridge_for_fw(uint32_t fw);
+
+/* Append a hub build: `delta` (make_delta.js layout) and `hubmods` must stay
+ * valid for the payload's lifetime. 0 = added; -1 corrupt delta; -2 table full;
+ * -3 that hub (size + source hash) is already covered. */
+int wh_bridge_add(struct wh_bridge *b, const uint8_t *delta, size_t n, const char *hubmods, int local);
+
+/* Index of the hub build with this HBC size and source hash (HBC bytes 12..32),
+ * or -1. */
+int wh_bridge_find(const struct wh_bridge *b, uint64_t hub_size, const uint8_t src_hash[20]);
 
 /* Supported firmwares, for messages: "11.20, 11.40, 13.20, 13.40, 13.60". */
 extern const char wh_bridge_fws[];

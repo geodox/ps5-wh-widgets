@@ -13,7 +13,8 @@
  * app launch (/__launch), widget notifications (/__notify), console stats (/__stats),
  * the running game (/__game), the log download (/wh.log, LAN) and keeps the hook alive: if ShellUI respawns,
  * it reinstalls before the next focus (unless the crash-loop guard paused it), it rebuilds the prelude when the widget
- * sources change, and it retires when a newer install bumps the generation file. */
+ * sources change, it patches a hub build no delta covers (hubauto.c), and it retires when a newer install bumps the
+ * generation file. */
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -36,7 +37,9 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include "server.h"
+#include "cave.h"
 #include "game.h"
+#include "hubauto.h"
 #include "install.h"
 #include "prelude.h"
 #include "remote.h"
@@ -861,7 +864,7 @@ static int wh_kill_recent(time_t now){
   unlink(WH_KILL_MARK);
   return now - st.st_mtime >= 0 && now - st.st_mtime < 30;
 }
-void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, int auto_reload){
+void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int auto_reload){
   signal(SIGPIPE, SIG_IGN);
   fflush(stdout); fflush(stderr);
   int dn = open("/dev/null", O_RDWR);        /* detach stdio so the loader connection ends */
@@ -875,7 +878,8 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
   uint64_t applied = wh_prelude_sig;         /* fingerprint live in SceShellUI */
   uint64_t candidate = wh_prelude_sig;
   uint64_t candidate_since = 0, next_sample = wh_now_ms() + WH_SAMPLE_MS;
-  int attempts = 0, pending_reload = 0;
+  int attempts = 0;
+  const char* pending_reload = 0;          /* why a hub reload is still owed (cooldown) */
   /* Crash-loop guard: a ShellUI restart soon after our install may be ours, and a
    * second ShellUI crash soon after the first reboots the console. So after such a
    * restart, stop touching ShellUI (no reinstall, no in-place refresh) until the
@@ -900,12 +904,25 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
       wh_reload_hub_async("manual");
     }
     if (pending_reload) {
-      int rrc = wh_reload_hub_async("widget-refresh");
+      int rrc = wh_reload_hub_async(pending_reload);
       if (rrc == 0 || rrc < -1) pending_reload = 0;   /* started or non-cooldown failure */
     }
     uint64_t t = wh_now_ms();
     if (!paused && t >= next_sample) {       /* ~1 Hz by deadline, not by iterations */
       next_sample = t + WH_SAMPLE_MS;
+      /* A hub build no delta covered was just loaded (stock): once a delta for it
+       * is built here, reinstall with it and reload the hub so it takes the bridge. */
+      if (wh_hubauto_poll(shell, br)) {
+        int rl = 0, rr = wh_install_once(shell, br, &rl, my);
+        if (rr == 0) {
+          applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0;
+          notify("Welcome Hub patched on this console  v%s\nReloading the hub", WH_VERSION);
+          if (wh_reload_hub_async("hub-patched") == -1) pending_reload = "hub-patched";
+        } else if (rr != WH_RC_SUPERSEDED) {
+          notify("WHBridge: hub patched, reinstall failed (rc=%d)\nSend the payload again", rr);
+        }
+        next_sample = wh_now_ms() + WH_SAMPLE_MS;
+      }
       uint64_t sig = wh_widget_fingerprint();
       if (sig && sig != applied) {
         if (sig != candidate) { candidate = sig; candidate_since = t; }   /* changed: restart the window */
@@ -919,7 +936,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
             if (g_store_active && (time(0) - g_store_active) < WH_STORE_QUIET_S) {
               wh_flog("assets", "in-place refresh ready (auto-reload paused while Widget Store is active)");
             } else if (wh_reload_hub_async("widget-refresh") == -1) {
-              pending_reload = 1;
+              pending_reload = "widget-refresh";
             }
           }
           else if (++attempts >= 3) {
@@ -935,6 +952,7 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, const struct wh_bridge* br, 
       int deliberate = wh_kill_recent(now);
       wh_flog("installer", "SceShellUI pid %d -> %d%s", (int)shell, (int)np, deliberate ? " (restarted by wh_kill)" : "");
       shell = np;
+      wh_cave_addr = 0;                      /* that cave died with the old ShellUI */
       applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0;
       if (!paused && !deliberate && now - installed_at < WH_CRASH_WINDOW_S) {
         paused = 1;

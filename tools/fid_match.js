@@ -279,7 +279,8 @@ function moduleTable(h) {
 // one module whose closure tree has every `need` string is taken instead.
 const MODULES = [
   { name: 'stockFrame', id_1320: 106, need: ['optionsMenuRef', 'onPressEdit', 'renderTemplate', 'templateFocusable'] },
-  { name: 'stockHeader', id_1320: 77 },
+  // The stock tile header (icon + title row) the loader reuses for custom tiles.
+  { name: 'stockHeader', id_1320: 77, need: ['iconId', 'iconText', 'textStyle', 'StyleSheet', 'useMemo', 'memo', 'bold'] },
   // The MINI ("transient") widget registry: WIDGET_MAP / WIDGET_CONFIGS keyed by id
   // and WIDGET_PRIORITY, the order of the MINI row above (or below) the hub tiles.
   { name: 'miniWidgets', id_1320: 199, need: ['WIDGET_MAP', 'WIDGET_CONFIGS', 'WIDGET_PRIORITY', 'TRANSFERS', 'PS_PLUS', 'HIGHLIGHTS', 'newWidget'] },
@@ -301,7 +302,7 @@ const MODULES = [
   // registerDateTimeFormatChangeHandler(fn) reports changes. The loader's wh.locale.
   // The Hub SDK index: HubAppContext carries Home's isHubFocused (false while the
   // user is on the game row). The loader's props.hubFocused.
-  { name: 'hubSdk', id_1320: 32, need: ['HubAppContext', 'HubAppContextProvider', 'isFromHubSDK', 'useHubConfig'] },
+  { name: 'hubSdk', id_1320: 32, need: ['HubAppContext', 'HubAppContextProvider', 'isFromHubSDK', 'useHubConfig', 'HubContainer', 'SceneList', 'UtilityButton', 'runPrefetch'] },
   { name: 'dateFormats', id_1320: 319, need: ['getFormats', 'registerDateTimeFormatChangeHandler', 'dateTimeFormatChanged', 'timeFormat'] },
   // Welcome Hub Settings, "Followed games" row: the last row the screen always shows.
   // The screen reads this module's `default` each time it builds its rows, so the

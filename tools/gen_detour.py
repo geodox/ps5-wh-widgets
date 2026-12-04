@@ -17,6 +17,9 @@ Layout of markers patched by the installer (main.c):
                 (ops: copy from the hub, literal from the blob, shifted function headers)
          0x5E15=&selector byte in the prelude text: set to the delta's [80] byte
          0xB5B5=&bridge size slot (in BSIZE_FN): set to the delta's [56] size
+         0x7A7A=&unmatched-hub slot (cave.h CV_UNMATCH): when no delta matches, the
+                hub's data pointer [+0] and size [+8] are stored there and the
+                count [+16] bumped, so the payload can build a delta for it
   SIZE/DATA buffer descriptors: 0xDDDD=size imm  0xEEEE=data ptr
   BSIZE_FN: the bridge Buffer's size(): returns the 8-byte slot right after its code
 Counters [+0]=entered [+8]=prelude_ret [+16]=swapped [+24]=bundle_ret
@@ -77,7 +80,7 @@ MATCH = "\n".join([
   # hub found: only swap if this is exactly a hub one of the deltas was built from
   "found:",
   "mov r10, 0xDE1DDE1DDE1DDE1D",                                    # &first delta blob
-  "cand:","test r10, r10","jz retsrc",                              # end of the chain: stock hub
+  "cand:","test r10, r10","jz unmatched",                           # end of the chain: stock hub
   "mov rax, [rbp - 24]","cmp rax, [r10]","jne mismatch",           # size
   "lea rsi, [r8 + 12]","lea rdi, [r10 + 32]","mov rcx, 20","cld","repe cmpsb","jne mismatch",  # source hash
   # this delta's hub: tell the prelude which one, and size the bridge Buffer
@@ -110,6 +113,11 @@ MATCH = "\n".join([
   "built:","mov qword ptr [r10 + 24], 1",
   "retbr:","mov rax, [rbp - 16]","jmp done",
   "mismatch:","lock inc qword ptr [r10 + 64]","mov r10, [r10 + 72]","jmp cand",  # next delta
+  # no delta for this hub: leave it stock, and tell the payload where it is
+  "unmatched:",
+  "mov rax, 0x7A7A7A7A7A7A7A7A",
+  "mov [rax], r8","mov rcx, [rbp - 24]","mov [rax + 8], rcx","lock inc qword ptr [rax + 16]",
+  "jmp retsrc",
   "done:","add rsp, 0x20","pop rbp","ret",
 ])
 
@@ -129,7 +137,7 @@ def carr(n,b): return f"static const uint8_t {n}[{len(b)}] = {{{','.join(f'0x{x:
 
 det=asm(DET); mat=asm(MATCH); sz=asm(SIZE_FN); da=asm(DATA_FN); dt=asm(DTOR_FN); bsz=asm(BSIZE_FN)
 assert len(det) <= 0x100, f"detour {len(det)} > 0x100"
-assert len(mat) <= 0x2a0, f"match {len(mat)} > 0x2a0 (cave.h: CV_MATCH 0x360 .. CV_PRELUDE 0x600)"
+assert len(mat) <= 0x280, f"match {len(mat)} > 0x280 (cave.h: CV_MATCH 0x360 .. CV_UNMATCH 0x5e0)"
 assert len(bsz) == 8, f"bridge size fn {len(bsz)} != 8 (slot at +8, cave.h CV_BSIZE)"
 DET_ORIG = finds(det,(0xCCCCCCCCCCCCCCCC).to_bytes(8,"little"))
 DET_CTR  = finds(det,(0xF000000000000000).to_bytes(8,"little"))
@@ -151,6 +159,7 @@ with open(out,"w",newline="\n") as f:
   f.write(f"#define WH_M_DELTA {one(mat,0xDE1DDE1DDE1DDE1D)}\n")
   f.write(f"#define WH_M_SELECT {one(mat,0x5E155E155E155E15)}\n")
   f.write(f"#define WH_M_BSIZE {one(mat,0xB5B5B5B5B5B5B5B5)}\n")
+  f.write(f"#define WH_M_UNMATCH {one(mat,0x7A7A7A7A7A7A7A7A)}\n")
   f.write(f"#define WH_C_SZIMM {one(sz,0xDDDDDDDDDDDDDDDD)}\n")
   f.write(f"#define WH_C_DAIMM {one(da,0xEEEEEEEEEEEEEEEE)}\n")
   f.write('#define WH_NEEDLE "widget:customTemplates"\n')
