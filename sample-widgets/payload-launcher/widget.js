@@ -26,6 +26,7 @@
     { port: 8844, name: 'PKG Manager' },
     { port: 8888, name: 'Web File Manager', pick: [[/zftpd/i, 'zftpd'], [/file manager/i, 'Web File Manager']] },
     { port: 9180, name: 'PS5Upload Minion' },
+    { port: 9923, name: 'FileDen' },
     { port: 9999, name: 'CheatRunner' },
     { port: 5905, name: 'BFpilot' },
     { port: 10101, name: 'ShadowMount+' },
