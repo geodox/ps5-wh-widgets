@@ -1,25 +1,25 @@
-name: Bug report
-description: Something does not work on a supported firmware (wh.log required)
+name: Bug Report
+description: Report a bug in the Welcome Hub Bridge or a widget (wh.log required)
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        **Before opening an issue:**
-        1. Test the **[latest release](https://github.com/geodox/ps5-wh-widgets/releases)** of `wh_bridge.elf`.
-        2. Read **[Troubleshooting](https://github.com/geodox/ps5-wh-widgets/blob/main/docs/sdk/troubleshooting.md)**.
-        3. Get **`wh.log`**: open `http://<ps5-ip>:8098/wh.log` in a browser on your network (or press **Download log** in the Widget Store page), or copy `/data/wh-widgets/wh.log` over FTP. Reports without `wh.log` cannot be diagnosed.
+        > **Before opening an issue:**
+        > 1. Download and test the **[latest release](https://github.com/geodox/ps5-wh-widgets/releases)** of `wh_bridge.elf`.
+        > 2. Read **[Troubleshooting](https://github.com/geodox/ps5-wh-widgets/blob/main/docs/sdk/troubleshooting.md)**.
+        > 3. Grab **`wh.log`** from **`http://<ps5-ip>:8098/wh.log`** (or press **Download log** in the Widget Store page, or copy `/data/wh-widgets/wh.log` over FTP). Reports without `wh.log` cannot be diagnosed.
 
   - type: checkboxes
     id: preflight
     attributes:
-      label: Checklist
+      label: Pre-flight checklist
       options:
-        - label: I tested the latest release
+        - label: I tested on the latest release from GitHub Releases (https://github.com/geodox/ps5-wh-widgets/releases)
           required: true
         - label: I read the Troubleshooting page
           required: true
-        - label: I attached my `wh.log` below
+        - label: I have attached or pasted my `wh.log` below
           required: true
 
   - type: input
@@ -27,38 +27,49 @@ body:
     attributes:
       label: Payload version
       description: Shown in the "WHBridge loaded" notification and on the `---- WHBridge ... start ----` line of `wh.log`.
-      placeholder: "26.12.4 beta"
+      placeholder: "26.12.5 beta"
     validations:
       required: true
 
   - type: dropdown
     id: firmware
     attributes:
-      label: PS5 firmware
+      label: PS5 Firmware
       options:
         - "11.20"
         - "11.40"
+        - "11.60"
+        - "12.00"
+        - "12.02"
+        - "12.20"
+        - "12.40"
+        - "12.60"
+        - "12.70"
+        - "13.00"
         - "13.20"
         - "13.40"
+        - "13.42"
         - "13.60"
-        - "Other (say which below)"
+        - "Other (specify below)"
     validations:
       required: true
 
-  - type: textarea
-    id: hub
+  - type: dropdown
+    id: model
     attributes:
-      label: Welcome Hub build
-      description: Paste the `hub in use` and `hub built in` lines from `wh.log`. They say which hub build your console runs and whether this payload has a patch for it.
-      placeholder: |
-        [installer] hub in use (over-the-air): 13.3.0+14523 ota commit ... : size matches hub build 1/2
-        [installer] hub built in (not used): 13.0.0+13962 release commit ... : size matches hub build 2/2
-      render: text
+      label: PS5 Model
+      options:
+        - "PS5 Base (Fat)"
+        - "PS5 Slim"
+        - "PS5 Pro"
+    validations:
+      required: true
 
   - type: input
     id: loader
     attributes:
-      label: Jailbreak and payload loader
+      label: Jailbreak & Payload Loader
+      description: How are you loading `wh_bridge.elf`?
       placeholder: "e.g. Y2JB + kstuff + elfldr (:9021), or Payload Manager"
     validations:
       required: true
@@ -66,9 +77,10 @@ body:
   - type: dropdown
     id: area
     attributes:
-      label: Area
+      label: Issue Category
       options:
         - "Widgets don't show in the Welcome Hub"
+        - "Hub not patched (\"hub patch failed\" / \"could not be patched\")"
         - "A widget shows an error or looks wrong"
         - "Control Center widgets"
         - "Widget Store"
@@ -82,15 +94,16 @@ body:
   - type: textarea
     id: description
     attributes:
-      label: What happened
-      description: What you did, what you expected, and what happened instead.
+      label: What happened & steps to reproduce
+      description: Describe what you did, what you expected, and what happened instead.
     validations:
       required: true
 
   - type: textarea
     id: log
     attributes:
-      label: wh.log
-      description: Drag and drop the `wh.log` file here.
+      label: wh.log (REQUIRED)
+      description: Download from `http://<ps5-ip>:8098/wh.log` and drag-and-drop the file here (or paste its contents). It includes the payload version, your firmware and the Welcome Hub builds on your console.
+      placeholder: "Attach or paste /data/wh-widgets/wh.log here..."
     validations:
       required: true

@@ -54,7 +54,8 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
     uintptr_t chain_fn = fn2, patch_slot = vslot;
     if (rc==0 && slotv != fn2) {
       /* Already hooked. Recognize our own WHBRIDGE cave OR ps5-discord-ng's
-       * DSCNGHB1 cave (page-aligned, magic at +0x00, chained orig_eval at +0x08)
+       * DSCNGHB<n> cave (page-aligned, magic at +0x00, chained orig_eval at +0x08;
+       * the header is the same from DSCNGHB1 to DSCNGHB3)
        * so both payloads coexist in any load order and survive reloads. */
       uint8_t oc[CV_PRELUDE];
       if (remote_read(pid,(uintptr_t)slotv,oc,sizeof oc)==0 &&
@@ -69,23 +70,23 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
       } else {
         uintptr_t dng_page = (uintptr_t)slotv & ~(uintptr_t)0xfff;
         uint8_t dng_hdr[16] = {0};
-        if (remote_read(pid, dng_page, dng_hdr, 16)==0 && memcmp(dng_hdr, "DSCNGHB1", 8)==0) {
+        if (remote_read(pid, dng_page, dng_hdr, 16)==0 && !memcmp(dng_hdr, "DSCNGHB", 7) && dng_hdr[7] >= '1' && dng_hdr[7] <= '9') {
           uint64_t dng_orig = get64(dng_hdr + 8);
           if (dng_orig != fn2 &&
               remote_read(pid, (uintptr_t)dng_orig, oc, sizeof oc)==0 &&
               memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0) {
-            /* vslot -> DSCNGHB1 -> WHBRIDGE -> fn2: replace WHBRIDGE under DSCNGHB1 */
+            /* vslot -> DSCNGHB -> WHBRIDGE -> fn2: replace WHBRIDGE under DSCNGHB */
             reload = 1;
             patch_slot = dng_page + 8;
             chain_fn = fn2;
             if (get64(oc+CV_SIG+8) == blen && get64(oc+CV_SIG+16) == bhash)
               old_h = get64(oc+CV_BDATA+WH_C_DAIMM);
-            LOG("reload under DSCNGHB1: updating %#lx (bridge %s)\n",
+            LOG("reload under %.8s: updating %#lx (bridge %s)\n", (char*)dng_hdr,
                 (long)patch_slot, old_h ? "reused" : "re-uploaded");
           } else {
-            /* vslot -> DSCNGHB1 -> fn2: chain WHBRIDGE in front of DSCNGHB1 */
+            /* vslot -> DSCNGHB -> fn2: chain WHBRIDGE in front of DSCNGHB */
             chain_fn = (uintptr_t)slotv;
-            LOG("chaining onto DSCNGHB1 hook at %#lx\n", (long)chain_fn);
+            LOG("chaining onto %.8s hook at %#lx\n", (char*)dng_hdr, (long)chain_fn);
           }
         } else {
           rc = WH_RC_FOREIGN_HOOK;
@@ -98,8 +99,9 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
       if (!g) rc=WH_RC_NO_GADGET;
       else if (!(scave = remote_mmap(pid,g,cavesz,1))) rc=WH_RC_CAVE_MMAP;
       else if (old_h) hcave = old_h;
+      else if (!br->n) hcave = 0;   /* no hub build yet: the detour records the hub and runs it stock */
       else if (!(hcave = remote_mmap(pid,g,hpg,0))) rc=WH_RC_BRIDGE_MMAP;   /* bridge is rebuilt here on hub load */
-      if (rc==0) {
+      if (rc==0 && br->n) {
         /* this firmware's delta blobs back to back, chained in order ([72] next) for
          * the detour to try; each gets the one bridge buffer address and its hub
          * index digit ([80], copied into the prelude on a match). "built" starts at 0

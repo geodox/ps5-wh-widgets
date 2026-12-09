@@ -1,18 +1,30 @@
-name: Firmware or hub build support
-description: Your firmware is not supported, or your Welcome Hub could not be patched ("hub patch failed")
+name: Firmware or Hub Build Support
+description: Your Welcome Hub could not be patched ("hub patch failed"), or the payload does not install on your firmware
 labels: ["firmware"]
 body:
   - type: markdown
     attributes:
       value: |
-        **Do not attach hub dumps or any other Sony files to this issue.** They are Sony's code. Say here that you have one, and the maintainer will arrange a private way to send it.
-        How to make a dump: [Help support your firmware](https://github.com/geodox/ps5-wh-widgets#help-support-your-firmware).
+        > **IMPORTANT — DO NOT UPLOAD SONY BINARIES OR HUB DUMPS TO GITHUB ISSUES.**
+        > Make a dump with `scripts/dump_hub.py` ([Help support your firmware](https://github.com/geodox/ps5-wh-widgets#help-support-your-firmware)) and say here that you have one. The maintainer will arrange a private way to send it.
+        > Note: the payload installs on any firmware and patches the Welcome Hub on the console. Use this form when that fails.
 
   - type: input
     id: firmware
     attributes:
-      label: PS5 firmware
-      placeholder: "e.g. 12.00"
+      label: PS5 Firmware Version
+      placeholder: "e.g. 11.60, 12.40, 13.00"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: model
+    attributes:
+      label: PS5 Model
+      options:
+        - "PS5 Base (Fat)"
+        - "PS5 Slim"
+        - "PS5 Pro"
     validations:
       required: true
 
@@ -20,7 +32,7 @@ body:
     id: lines
     attributes:
       label: wh.log lines
-      description: Paste the `start fw=...` line (or the `not supported` line), the `hub in use` / `hub built in` lines and any `hub patch failed` line from `wh.log` (`http://<ps5-ip>:8098/wh.log`).
+      description: Paste the `start fw=...` line, the `hub in use` / `hub built in` lines, any `hub patch failed` line and any `install failed` line from `wh.log` (`http://<ps5-ip>:8098/wh.log`). Or attach the whole file.
       render: text
     validations:
       required: true

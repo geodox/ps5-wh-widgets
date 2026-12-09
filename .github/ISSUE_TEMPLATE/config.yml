@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
+  - name: Troubleshooting Guide (Read First!)
+    url: https://github.com/geodox/ps5-wh-widgets/blob/main/docs/sdk/troubleshooting.md
+    about: Widgets not showing, hub patch failed, install rc=... codes, and how to get wh.log.
+  - name: Latest Releases
+    url: https://github.com/geodox/ps5-wh-widgets/releases
+    about: Always update to the latest release of wh_bridge.elf before reporting a bug.
   - name: Widget SDK documentation
     url: https://github.com/geodox/ps5-wh-widgets/tree/main/docs/sdk
     about: Writing your own widget? Start with the SDK guides.

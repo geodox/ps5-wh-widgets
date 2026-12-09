@@ -17,7 +17,7 @@ browser on your network, or press **Download log** in the Widget Store page
 
 | tag | written by | examples |
 |---|---|---|
-| `[installer]` | the payload | each install step; `start fw=13600007 delta=...`; `no hub delta for FW 13.50 in this build (supported: 11.20, 11.40, 13.20, 13.40, 13.60); not installing`; `skip <folder>: config.json missing`; `glyph file x.png not found`; `install failed (rc=13): evaluateJavaScript prologue mismatch (unsupported firmware?)` |
+| `[installer]` | the payload | each install step; `start fw=13600007 delta=...`; `no shipped hub patch for FW 13.50 (shipped: 11.20, 11.40, 11.60, 13.20, 13.40, 13.60); the hub is patched on the console when it opens`; `skip <folder>: config.json missing`; `glyph file x.png not found`; `install failed (rc=13): evaluateJavaScript prologue mismatch (unsupported firmware?)` |
 | `[hub]` | the loader inside the hub | `loader ready in the hub runtime`, `hub registered 2 widget(s) [...]`, `edit list title set ...`, glyph images that failed and fell back |
 | `[widget:<id>]` | the loader / your widget | `loaded (size 1, glyph glyph.png)`, `not loaded: widget.js ran but never called wh.register(Component)`, `render error (tile hidden): <message> \| <stack>` |
 | `[assets]` | the asset server | refused requests with the reason (`file not found`, `not a .png/.jpg image`), server handoffs |
@@ -66,12 +66,13 @@ python scripts/whctl.py --host <console-ip> install out/wh_bridge.elf
 `--race` SIGKILLs ShellUI and installs the moment the respawned process maps
 libhermes - keep it as a recovery hatch for a wedged shell, not the normal path.
 
-## Firmware not supported
+## Firmware or hub build without a shipped patch
 
-The payload carries one hub patch per supported firmware. On any other firmware
-it shows `WHBridge failed: FW x.yy not supported yet` with the supported list,
-writes the same to `wh.log`, and installs nothing. To help add your firmware, see
-[Help support your firmware](../../README.md#help-support-your-firmware).
+The payload carries hub patches for the firmwares it was tested on. On any other
+firmware it logs `no shipped hub patch for FW x.yy`, installs anyway and patches
+the hub on the console (below). If the hook point is not found on that firmware,
+the install stops with `rc=13` and changes nothing. To help add your firmware,
+see [Help support your firmware](../../README.md#help-support-your-firmware).
 
 Consoles on one firmware can run different hub builds: the built-in one, or a
 newer one the console downloaded. Each install logs both:

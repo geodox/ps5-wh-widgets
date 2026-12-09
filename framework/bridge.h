@@ -31,8 +31,10 @@ struct wh_bridge {
   uint64_t bhash;           /* FNV-1a64 over the deltas: spots identical bridges on reload */
 };
 
-/* The bridge for kernel firmware version `fw` (kernel_get_fw_version()), or NULL
- * when this payload has no delta for it. Built in, plus what hubauto.c adds. */
+/* The bridge for kernel firmware version `fw` (kernel_get_fw_version()): the
+ * built-in deltas for it, plus what hubauto.c adds. It has no hub builds when
+ * this payload ships none for that firmware. NULL when an embedded delta is
+ * corrupt. */
 struct wh_bridge *wh_bridge_for_fw(uint32_t fw);
 
 /* Append a hub build: `delta` (make_delta.js layout) and `hubmods` must stay

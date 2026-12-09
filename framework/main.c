@@ -72,8 +72,7 @@ static uint32_t log_hub(const char* dir, const char* role, const struct wh_bridg
   if (read(fd, h, sizeof h) == (ssize_t)sizeof h && !memcmp(h, "RNPSHEDR", 8)) memcpy(&hbc, h + 0x24, 4);
   close(fd);
   char match[96] = "no delta for this size (patched on the console when the hub opens)";
-  if (!br) snprintf(match, sizeof match, "firmware not supported");
-  else for (size_t i = 0; i < br->n; i++)
+  if (br) for (size_t i = 0; i < br->n; i++)
     if (hbc && br->hubs[i].hub_size == hbc) {
       snprintf(match, sizeof match, "size matches hub build %zu/%zu%s", i + 1, br->n, br->hubs[i].local ? " (patched on this console)" : "");
       break;
@@ -106,14 +105,12 @@ int main(void){
   struct wh_bridge* br = wh_bridge_for_fw(fw);
   if (br) wh_hubauto_load(br);   /* hub builds this console patched before */
   log_hubs(br);
-  if (!br) {
-    /* No delta for this hub: the hook would only run the stock hub. Say so
-     * instead of installing one that silently does nothing. */
-    LOG("start fw=%08x: no hub delta for FW %x.%02x in this build (supported: %s); not installing\n",
+  if (!br) { notify("WHBridge failed: payload damaged (embedded hub patch)"); return 1; }
+  if (!br->n)
+    /* Nothing shipped or saved for this firmware: install anyway. The hook finds
+     * the hub on its own and the console patches it when it first opens. */
+    LOG("start fw=%08x: no shipped hub patch for FW %x.%02x (shipped: %s); the hub is patched on the console when it opens\n",
         fw, fw >> 24, (fw >> 16) & 0xff, wh_bridge_fws);
-    notify("WHBridge failed: FW %x.%02x not supported yet\nSupported: %s", fw >> 24, (fw >> 16) & 0xff, wh_bridge_fws);
-    return 1;
-  }
   for (size_t i = 0; i < br->n; i++)
     LOG("start fw=%08x hub build %zu/%zu: delta=%zuB -> bridge %zuB for hub %lluB\n", fw, i + 1, br->n,
         br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);

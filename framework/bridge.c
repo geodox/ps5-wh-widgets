@@ -51,5 +51,5 @@ struct wh_bridge *wh_bridge_for_fw(uint32_t fw){
       return 0;
     }
   }
-  return b->n ? b : 0;
+  return b;   /* may be empty: the console then patches every hub build itself */
 }

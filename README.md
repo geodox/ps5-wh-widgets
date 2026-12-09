@@ -11,7 +11,7 @@
 Add your own widgets to the PS5 Welcome Hub — injected into the running hub at runtime. Nothing on disk is patched, and a reboot returns the console to stock.
 
 [![PS5](https://img.shields.io/badge/Platform-PlayStation%205-174B91?style=for-the-badge)](#before-installing)
-[![Firmware](https://img.shields.io/badge/Firmware-11.20%20%7C%2011.40%20%7C%2013.20%20%7C%2013.40%20%7C%2013.60-168E78?style=for-the-badge)](#before-installing)
+[![Firmware](https://img.shields.io/badge/Firmware-11.20%20%7C%2011.40%20%7C%2011.60%20%7C%2013.20%20%7C%2013.40%20%7C%2013.60-168E78?style=for-the-badge)](#before-installing)
 [![MIT License](https://img.shields.io/badge/License-MIT-556477?style=for-the-badge)](LICENSE)
 
 [**Installation Prerequisites**](#before-installing) · [**Developer SDK**](docs/sdk/README.md)
@@ -25,7 +25,7 @@ Add your own widgets to the PS5 Welcome Hub — injected into the running hub at
 > [!IMPORTANT]
 > **Install and run [WelcomeHubActivator](https://github.com/ghost1372/WelcomeHubActivator) by [@ghost1372](https://github.com/ghost1372) first.** The PS5 Welcome Hub must be activated before custom widgets can run.
 
-- **Supported firmware: PS5 11.20, 11.40, 13.20, 13.40 and 13.60.** See [Testing and current status](#testing-and-current-status) for what each has been verified on, and how to help add another firmware.
+- **Supported firmware: PS5 11.20, 11.40, 11.60, 13.20, 13.40 and 13.60.** On other firmware the payload still installs and patches the Welcome Hub on the console, untested. See [Testing and current status](#testing-and-current-status) for what each has been verified on, and how to help add another firmware.
 - A PS5 with a homebrew environment and a way to load an ELF payload is required.
 - Use the payload from this repository's releases — a stock bridge build does not include the widget loader and will not load widgets.
 
@@ -85,21 +85,22 @@ Custom backgrounds appear at the start of the **From PlayStation** list and are 
 
 The payload and loader have been run on-console: the hook installs into SceShellUI, both sample widgets render inside the native hub frame, settings persist, and a widget source change is rebuilt and swapped in place without restarting the shell.
 
-**Firmware and hub builds:** each firmware ships its own Welcome Hub, and consoles on the same firmware can run different hub builds: the one built into the firmware, or a newer one the console downloaded over the air. The payload carries one patch per known hub build, and at install time picks the one that matches your console's hub. On a supported firmware, a hub build it has no patch for is patched on the console itself: the first time the hub opens it runs stock, the payload builds a patch from the hub's own code (a second or two), saves it in `/data/wh-widgets/hubs/`, and reloads the hub with widgets. Nothing on disk is changed: like every patch, it only exists in ShellUI's memory.
+**Firmware and hub builds:** each firmware ships its own Welcome Hub, and consoles on the same firmware can run different hub builds: the one built into the firmware, or a newer one the console downloaded over the air. The payload carries one patch per known hub build, and at install time picks the one that matches your console's hub. A hub build it has no patch for, on any firmware, is patched on the console itself: the first time the hub opens it runs stock, the payload builds a patch from the hub's own code (a second or two), saves it in `/data/wh-widgets/hubs/`, and reloads the hub with widgets. Nothing on disk is changed: like every patch, it only exists in ShellUI's memory.
 
 | Firmware | Hub builds shipped | Status |
 | :--- | :--- | :--- |
 | **11.20** | 1 | Verified on-console. |
 | **11.40** | 1 | Verified on-console. |
+| **11.60** | 1 | Same hub build as 11.40 (byte-identical), so it uses that patch; not yet confirmed on an 11.60 console. |
 | **13.20** | 2 | Verified on-console on the over-the-air build. The built-in build appears to be the same as 13.60's built-in hub and uses that patch; not yet confirmed on a 13.20 console. |
 | **13.40** | 1 | Verified on-console. |
 | **13.60** | 2 | Verified on-console on both builds. |
 
-On any other firmware the payload does not install. It shows `WHBridge failed: FW x.yy not supported yet` with the supported list, rather than loading and silently showing no widgets. On a supported firmware, a shipped patch is used only if the hub is byte-for-byte the build it was made from. Any other build is patched on the console, as long as the functions the patch hooks are unchanged; if they changed, the hub is left stock and the console says `this Welcome Hub build could not be patched`. On-console patching was verified on 13.20 by withholding the shipped patch: the patch built on the console was byte-identical to it. Each install writes the hub builds it found to `wh.log` (`hub in use ...` / `hub built in ...`), so you can see whether yours matched; see [Troubleshooting](docs/sdk/troubleshooting.md#firmware-not-supported).
+On any other firmware the payload ships no patch, so it installs and patches the hub on the console the first time it opens. This is untested on such firmware: if the hook point is not found, the install stops with `rc=13` and nothing is changed. A shipped patch is used only if the hub is byte-for-byte the build it was made from. Any other build is patched on the console, as long as the functions the patch hooks are unchanged; if they changed, the hub is left stock and the console says `this Welcome Hub build could not be patched`. On-console patching was verified on 13.20 by withholding the shipped patches, both one hub build's and the whole firmware's: the patch built on the console was byte-identical to the shipped one. Each install writes the hub builds it found to `wh.log` (`hub in use ...` / `hub built in ...`), so you can see whether yours matched; see [Troubleshooting](docs/sdk/troubleshooting.md#firmware-or-hub-build-without-a-shipped-patch).
 
 ### Help Support Your Firmware
 
-Adding a firmware, or a hub build the console could not patch itself, needs a dump of that stock hub. If your firmware is supported but your hub was left stock, `wh.log` has a `hub patch failed: ...` line: include it, the `hub in use` line and your `start fw=...` line in the issue. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
+A hub build the console could not patch itself needs a dump of that stock hub. If your hub was left stock, `wh.log` has a `hub patch failed: ...` line: include it, the `hub in use` line and your `start fw=...` line in the issue. With ps5debug-NG running on the console (port 744), reboot the console, **do not** load `wh_bridge.elf`, open the Welcome Hub once, then run:
 
 ```text
 python scripts/dump_hub.py --host <console-ip> --out .

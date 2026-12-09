@@ -10,8 +10,9 @@ structure) live in `docs/INTERNALS.md`, which is kept locally and not published.
    supported hub build (`bridge.c`, generated table from `tools/build_deltas.js`).
    Consoles on the same firmware can run different Welcome Hub builds, so a
    firmware can have several. `main.c` selects the entries for
-   `kernel_get_fw_version() >> 16`; with none it notifies
-   `WHBridge failed: FW x.yy not supported yet` and installs nothing.
+   `kernel_get_fw_version() >> 16`, plus hub builds this console patched before
+   ([on-console hub patching](#on-console-hub-patching)). With none it still
+   installs: every hub build is then patched on the console.
 2. **Install.** `main.c` finds `SceShellUI`, attaches, and hooks the JS
    `evaluateJavaScript` entry in `libhermes`. The hook is a small detour built
    from `framework/wh_detour.h`.
@@ -400,6 +401,11 @@ At startup, `.whd` files from the same payload version are loaded with the
 shipped deltas. A file from another version, or for a hub a shipped delta now
 covers, is deleted. A failed hub is not retried until the payload restarts. A
 patch takes about a second on the console.
+
+A firmware with no shipped delta installs with an empty chain: no bridge or
+delta buffers are mapped, the detour's delta pointer is 0, so every hub load
+ends in the `CV_UNMATCH` record and the first patch fills the chain. The hook
+point itself is found by content (`hookpoint.c`) on any firmware.
 
 `tools/tests/hubpatch_test.js` runs the patcher natively on every dump with a map
 and requires the same functions, the same module ids and a byte-identical delta
