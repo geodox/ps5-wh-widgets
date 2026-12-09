@@ -13,6 +13,7 @@ Add your own widgets to the PS5 Welcome Hub — injected into the running hub at
 [![PS5](https://img.shields.io/badge/Platform-PlayStation%205-174B91?style=for-the-badge)](#before-installing)
 [![Firmware](https://img.shields.io/badge/Firmware-11.20%20%7C%2011.40%20%7C%2011.60%20%7C%2013.20%20%7C%2013.40%20%7C%2013.60-168E78?style=for-the-badge)](#before-installing)
 [![MIT License](https://img.shields.io/badge/License-MIT-556477?style=for-the-badge)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-Join%20the%20server-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VEAsPEMkYg)
 
 [**Installation Prerequisites**](#before-installing) · [**Developer SDK**](docs/sdk/README.md)
 
