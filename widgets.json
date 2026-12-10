@@ -75,7 +75,7 @@
       "id": "payload-launcher",
       "name": "Payload Launcher",
       "description": "Open the web pages of running payloads in the console's browser.",
-      "version": "26.12.8 beta",
+      "version": "26.12.10 beta",
       "author": "geodox",
       "category": "Tools",
       "size": 1,

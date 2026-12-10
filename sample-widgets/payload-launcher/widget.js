@@ -13,6 +13,7 @@
   // Default web UI ports, from each project's README (or its live page).
   // `pick`: several payloads share the port; the page <title> decides the name.
   var PAGES = [
+    { port: 2878, name: 'Breeze' },
     { port: 7777, name: 'Welcome Hub Activator' },
     { port: 8080, name: 'websrv' },
     { port: 8081, name: 'App Dumper' },
