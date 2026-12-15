@@ -92,7 +92,12 @@ static void log_hubs(const struct wh_bridge* br){
   log_hub(WH_HUB_BUILTIN, ota ? "built in (not used)" : "in use (built in)", br);
 }
 
+/* libkernel: the name process lists show (Payload Manager, Payload Monitor).
+ * elfldr names every payload sent without a file name "payload.elf". */
+int sceKernelSetProcessName(const char* name);
+
 int main(void){
+  sceKernelSetProcessName("WHBridge");
   uint32_t fw = kernel_get_fw_version();
   /* The widgets folder holds the log, the Widget Store's installs and the hub
    * settings. A console set up only through the Widget Store has never had it

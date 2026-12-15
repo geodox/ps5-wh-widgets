@@ -110,12 +110,16 @@
     var drives = s.storage || [];
     var internal = drives.filter(function (d) { return d.name === 'internal'; })[0];
 
+    var showBars = !!stats && H > 200;
     var headlineCells = [
       ce(Cell, { key: 'cpu', value: temp(s.cpuTemp, unit), caption: 'CPU', style: tempStyle(s.cpuTemp) }),
       ce(Cell, { key: 'soc', value: temp(s.socTemp, unit), caption: 'SoC', style: tempStyle(s.socTemp) }),
-      ce(Cell, { key: 'fan', value: s.fan == null ? '-' : s.fan + '%', caption: 'Fan' }),
-      ce(Cell, { key: 'free', value: internal ? gb(internal.free) : '-', caption: 'Free' })
+      ce(Cell, { key: 'fan', value: s.fan == null ? '-' : s.fan + '%', caption: 'Fan' })
     ];
+    // Taller tiles show a bar per drive below, so the free space is not repeated here.
+    if (!showBars) {
+      headlineCells.push(ce(Cell, { key: 'free', value: internal ? gb(internal.free) : '-', caption: 'Free' }));
+    }
     if (showPower && H <= 200) {
       headlineCells.push(ce(Cell, { key: 'pwr', value: watts(s.socPowerMw), caption: 'Power' }));
     }
@@ -129,7 +133,7 @@
     ];
     if (!stats && err) body.push(ce(Label, { key: 'e', style: styles.error }, 'Stats unavailable: ' + err));
 
-    if (stats && H > 200) {
+    if (showBars) {
       var extraH = 0;
       if (showPower) {
         extraH = 72;
