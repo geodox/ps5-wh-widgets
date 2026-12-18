@@ -145,6 +145,9 @@ L2 / R2 switching between them while the list is shown (edit modes `default` and
   render time and passes it the layout `config` (columns of placed ids) and the
   widget `map`. The loader replaces `default` with a wrapper that passes only the
   shown part of both, and remounts the list (`key`) when the user switches.
+- The list's root is `height: '100%'` of the edit row and scrolls inside that
+  height, so the wrapper that adds the list name above it takes the row's full
+  height too.
 - The list's rows are the placed ids in `config`, then the map's other ids. It
   rebuilds them whenever `config` changes after a row got focus, so anything in
   `config` becomes a row: the wrapper can never add the other list's ids to it.
@@ -196,6 +199,9 @@ Circle pops the route by key, and at the top level Circle reaches lock A as befo
 Tiles get `navigation` from the legacy context every hub screen provides
 (`WidgetTile.contextTypes`). `wh.log`: `pages: route WhPage added to the main
 navigator`, `page opened`, `page closed`.
+- The stack's screens start below Home's top area, by `HubAppContext.marginTop`
+  (`hubSdk`). Stock screens such as Settings pull their root up by that much, so
+  the page screen does too. Without it the bottom of a page runs off the screen.
 
 **Hub state.** `props.hubVisible` comes from the `mainNavigator` router wrap (the
 pages wrap above, installed on the first tile mount): the tiles are visible while

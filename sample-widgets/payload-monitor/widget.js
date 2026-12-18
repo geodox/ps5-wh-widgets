@@ -5,6 +5,10 @@
 //                   back with a red dot
 //   games           a game's process (eboot.bin) shows the game's title from
 //                   wh.useGame(); the "Show games" setting hides it
+//   system          Sony's own processes are left out unless "Show system
+//                   processes" is on
+//   dots            green payload, blue game, grey system process, red hidden
+//                   payload that is not running
 (function (wh) {
   var React = wh.React;
   var View = wh.View;
@@ -17,7 +21,7 @@
   var HIDDEN_KEY = 'hidden';      // props.storage: array of hidden process names
   var GAME_PROC = 'eboot.bin';    // the process name every game runs under
 
-  // Sony/system processes to hide, so only non-stock payloads show.
+  // Sony/system processes, left out unless the "Show system processes" setting is on.
   var STOCK = {
     kernel: 1, intr: 1, idle: 1, usb: 1, cam: 1, geom: 1, audit: 1,
     pagedaemon: 1, localpagedaemon: 1, rand_harvestq: 1, bufdaemon: 1,
@@ -25,12 +29,12 @@
     'mini-syscore.elf': 1, 'AgcCompositor.elf': 1, 'orbis_audiod.elf': 1,
     'webrtc_daemon.self': 1, 'fs_cleaner.elf': 1
   };
-  function isPayload(p) {
+  function isSystem(p) {
     var nm = String(p.name || '');
-    if (nm.indexOf('Sce') === 0) return false; // Sony-prefixed
-    return STOCK[nm] !== 1;
+    return nm.indexOf('Sce') === 0 || STOCK[nm] === 1; // Sony-prefixed or listed
   }
   function isGame(p) { return p.name === GAME_PROC; }
+  var DOT = { missing: '#ef4444', game: '#60a5fa', system: '#9ca3af', payload: '#16a34a' };
 
   // The names a user can hide: running payloads (not games), one entry per name.
   function hideableNames(procs) {
@@ -78,7 +82,7 @@
             .then(function (d) {
               if (!mounted.current) return;
               var list = (d && Array.isArray(d.processes)) ? d.processes : [];
-              setProcs(list.filter(isPayload));   // sorted at render from props.settings
+              setProcs(list);   // filtered and sorted at render from props.settings
               setErr(null);
             })
             .catch(function (e) {
@@ -98,7 +102,14 @@
       return function () { mounted.current = false; clearInterval(id); };
     }, [hubVisible]);
 
-    namesRef.current = hideableNames(procs);
+    // Settings (config.json "settings" -> props.settings; menu on the Options button).
+    var set = props.settings || {};
+    var showPid = set.showPid === true;
+    var showGames = set.showGames !== false;
+    var showSystem = set.showSystem === true;
+    var listed = procs ? procs.filter(function (p) { return showSystem || !isSystem(p); }) : null;
+
+    namesRef.current = hideableNames(listed);
     // X: choose which payloads to hide (no pages in the Control Center).
     wh.onPressed(wh.Button.Cross, function () {
       if (props.openPage) props.openPage({ names: namesRef.current });
@@ -120,10 +131,6 @@
     var DIM = { opacity: 0.6 };
     var SMALL = { fontSize: 18 };   // FontSizePS.Size3XSmall
 
-    // Settings (config.json "settings" -> props.settings; menu on the Options button).
-    var set = props.settings || {};
-    var showPid = set.showPid !== false;
-    var showGames = set.showGames !== false;
     var gameTitle = (game && game.running && (game.name || game.titleId)) || 'Game';
     function label(p) { return isGame(p) ? gameTitle : String(p.name || '?'); }
 
@@ -132,12 +139,12 @@
     var hidden = {};
     hiddenList.forEach(function (n) { hidden[n] = 1; });
     var items = null;
-    if (procs) {
+    if (listed) {
       var running = {};
       procs.forEach(function (p) { running[p.name] = 1; });
       var missing = hiddenList.filter(function (n) { return !running[n]; })
         .map(function (n) { return { name: n, missing: true }; });
-      var shown = procs.filter(function (p) {
+      var shown = listed.filter(function (p) {
         if (isGame(p)) return showGames;
         return !hidden[p.name];
       });
@@ -159,7 +166,9 @@
       var end = pager ? pager.end : (items.length > maxRows ? maxRows - 1 : items.length);
       for (var i = from; i < end; i++) {
         var p = items[i];
-        var dot = p.missing ? '#ef4444' : p.is_daemon ? '#16a34a' : '#60a5fa';
+        // Payload Manager's is_daemon does not tell payloads apart (a renamed payload
+        // or a homebrew app reads false), so the dot comes from the name.
+        var dot = p.missing ? DOT.missing : isGame(p) ? DOT.game : isSystem(p) ? DOT.system : DOT.payload;
         rows.push(
           ce(View, {
             key: p.missing ? 'm:' + p.name : String(p.pid || i),
@@ -201,11 +210,8 @@
     // Stock title row: 40px white glyph + bold 21 title + right-aligned badge.
     // iconId = 'wh:payload-monitor': the payload manager icon as a white glyph
     // (config.json "glyph": "glyph.png", served by the framework's asset server).
-    // While the tile is focused the badge says what X does.
     var cfg = (props && props.config) || {};
-    var badge = !items ? null
-      : (props.focused && props.openPage) ? 'X: hide payloads'
-      : ((pager && pager.label) || (count + ' running'));
+    var badge = !items ? null : ((pager && pager.label) || (count + ' running'));
     var header = ce(wh.Title, { iconId: cfg.iconId, badge: badge, style: { marginBottom: 8 } }, 'Payload Monitor');
 
     // The stock frame draws the tile mat and the focus highlight, so the content
@@ -266,6 +272,6 @@
           : ce(wh.Label, { style: { opacity: 0.6, marginTop: 40 } }, 'Loading...')));
   }
 
-  wh.register(PayloadMonitor);
+  wh.register(PayloadMonitor, { hints: { enter: 'Hide payloads' } });
   if (wh.registerPage) wh.registerPage(HidePage);
 })(globalThis.__wh);

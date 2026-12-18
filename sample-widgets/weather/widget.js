@@ -529,6 +529,6 @@
       }, ce(wh.Text, null, placeLine(ask))) : null);
   }
 
-  wh.register(Weather);
+  wh.register(Weather, { hints: { enter: 'Places', square: 'Refresh', l1: 'Previous', r1: 'Next' } });
   wh.registerPage(WeatherPage);
 })(globalThis.__wh);

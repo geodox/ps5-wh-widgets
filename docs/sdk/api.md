@@ -14,7 +14,7 @@
 | `onPressed(button, fn)` | handle a controller button while the tile is focused |
 | `dims(size)` | `{width, height}` for a `WidgetSize` |
 | `registerGlyph(name, spec)` | register a `wh:<name>` icon from code |
-| `register(Component, options)` | register your widget component. `options.keyGuide`: the key guide bar inside the focused tile, see [Key guide](input-and-focus.md#key-guide) (off by default) |
+| `register(Component, options)` | register your widget component. `options.keyGuide`: the key guide bar inside the focused tile, see [Key guide](input-and-focus.md#key-guide) (off by default). `options.hints`: labels for the hints below the focused tile (`enter`, `square`, `l1`, `r1`) |
 | `registerPage(Page)` | register the widget's full-screen page, see [pages](pages.md) |
 | `logger(id)` | write to `wh.log` with a `[widget:<id>]` tag |
 | `launch(uri)` | ask the console to launch a URI, see [Launching apps](#launching-apps) |

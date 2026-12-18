@@ -110,8 +110,21 @@ ce(wh.Focusable, {
 
 ## Key guide
 
-The hub always shows its own Options hint below a focused tile. A stock key-guide
-bar *inside* the tile is off by default; turn it on when registering:
+The hub shows hints below a focused tile: **Options** when the widget has a
+settings menu, plus the labels you give in `hints` when registering:
+
+```js
+wh.register(MyWidget, { hints: { square: 'Storage', enter: 'Open' } });
+```
+
+* Keys: `enter`, `square`, `l1`, `r1`.
+* The Square hint shows only while the widget handles Square
+  (`wh.onPressed(wh.Button.Square, ...)`); without a label it is the icon alone.
+* `console-stats` (Square: Storage) and `network-info` (Square: Network) are the
+  reference.
+
+A stock key-guide bar *inside* the tile is off by default; turn it on when
+registering:
 
 ```js
 wh.register(MyWidget, { keyGuide: true });           // the loader's hints

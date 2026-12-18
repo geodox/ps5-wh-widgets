@@ -1,6 +1,6 @@
 // network-info - local IP, Wi-Fi signal, band, channel, link state and uptime,
 // read directly from ShellUI's RN-PS native network modules (completely offline,
-// no payload round-trip).
+// no payload round-trip). Square opens the console's network settings.
 (function (wh) {
   var React = wh.React;
   var View = wh.View;
@@ -103,6 +103,9 @@
     var st = React.useState(null), info = st[0], setInfo = st[1];
     var er = React.useState(null), err = er[0], setErr = er[1];
     var hubVisible = props.hubVisible !== false;
+
+    // Square: network settings (the hub's own network shortcut URI).
+    wh.onPressed(wh.Button.Square, function () { wh.launch('pssettings:play?function=network'); });
 
     React.useEffect(function () {
       if (!hubVisible) return;
@@ -245,5 +248,5 @@
     return ce(View, { style: [styles.body, { width: W, height: H }] }, body);
   }
 
-  wh.register(NetworkInfo);
+  wh.register(NetworkInfo, { hints: { square: 'Network' } });
 })(globalThis.__wh);

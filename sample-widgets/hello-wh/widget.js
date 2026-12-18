@@ -118,6 +118,6 @@
         ce(Label, null, 'Close')));
   }
 
-  wh.register(HelloWH);
+  wh.register(HelloWH, { hints: { square: 'Reset' } });
   wh.registerPage(ClockPage);
 })(globalThis.__wh);

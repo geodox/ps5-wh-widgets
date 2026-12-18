@@ -9,7 +9,8 @@
     { "id": "sort", "title": "Sort by", "type": "choice",
       "options": [ { "value": "memory", "label": "Memory" }, { "value": "name", "label": "Name" } ],
       "default": "memory" },
-    { "id": "showPid", "title": "Show PID", "type": "toggle", "default": true },
-    { "id": "showGames", "title": "Show games", "type": "toggle", "default": true }
+    { "id": "showPid", "title": "Show PID", "type": "toggle", "default": false },
+    { "id": "showGames", "title": "Show games", "type": "toggle", "default": true },
+    { "id": "showSystem", "title": "Show system processes", "type": "toggle", "default": false }
   ]
 }

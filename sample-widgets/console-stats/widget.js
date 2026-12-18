@@ -5,6 +5,8 @@
 //   settings          temperature unit and refresh interval (Options)
 //   sizes             DEFAULT shows the headline numbers; LARGE and FULL add a
 //                     usage bar per drive
+//   Square            opens the console's storage settings, like the stock
+//                     Storage widget
 (function (wh) {
   var React = wh.React;
   var View = wh.View;
@@ -13,13 +15,16 @@
   var F = wh.FontSizePS;
 
   var STATS_URL = 'http://127.0.0.1:8098/__stats';
+  var STORAGE_SETTINGS = 'pssettings:play?function=storage';
   var WARM_C = 80, HOT_C = 90;            // value colors: warm / hot
   var DEG = String.fromCharCode(176);     // degree sign (keeps the source ASCII)
 
   var styles = wh.StyleSheet.create({
     body: { flex: 1, padding: 16 },
-    cells: { flexDirection: 'row', marginTop: 8 },
-    cell: { flex: 1 },
+    // Cells keep their own width and spread over the row, so the row stays full
+    // whether it shows 3, 4 or 5 numbers.
+    cells: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 8 },
+    cell: {},
     value: { fontSize: F.SizeSmall },
     caption: { fontSize: F.Size3XSmall, opacity: 0.6 },
     warm: { color: '#ffb347' },
@@ -89,6 +94,9 @@
     var er = React.useState(null), err = er[0], setErr = er[1];
     var hubVisible = props.hubVisible !== false;      // undefined on older loaders
 
+    // Square: storage settings (the stock Storage widget's shortcut).
+    wh.onPressed(wh.Button.Square, function () { wh.launch(STORAGE_SETTINGS); });
+
     React.useEffect(function () {
       if (!hubVisible) return;
       var live = true;
@@ -157,5 +165,5 @@
     return ce(View, { style: [styles.body, { width: W, height: H }] }, body);
   }
 
-  wh.register(ConsoleStats);
+  wh.register(ConsoleStats, { hints: { square: 'Storage' } });
 })(globalThis.__wh);

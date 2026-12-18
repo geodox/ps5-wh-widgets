@@ -912,6 +912,6 @@
       confirmDialog(ask, setAsk));
   }
 
-  wh.register(HomeAssistant);
+  wh.register(HomeAssistant, { hints: { square: 'All entities' } });
   wh.registerPage(HomeAssistantPage);
 })(globalThis.__wh);

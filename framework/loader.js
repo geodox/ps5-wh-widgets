@@ -1189,7 +1189,8 @@
   // the loader wraps the router's methods in place to add one route, WH_PAGE_ROUTE,
   // whose params name the widget.
   var WH_PAGE_ROUTE = 'WhPage',
-    pageSeq = 0;
+    pageSeq = 0,
+    PAGE_FOCUS = { canMoveUp: false, canMoveRight: false, canMoveLeft: false };
   root.__wh_pages = root.__wh_pages || {};
   function WhPageScreen(props) {
     var navigation = props.navigation || {},
@@ -1217,10 +1218,27 @@
           })
         )
       : null;
+    // Screens of the main stack sit below Home's top area by HubAppContext.marginTop;
+    // stock screens (Settings) pull their root up by it, so a page does the same.
+    // The background covers the whole screen; the content box keeps the screen's
+    // height (marginBottom), so centered content sits where it does on Settings.
+    // Without it a page's bottom rows run off the screen.
+    var HubContext = wh.__hubContext(),
+      hub = HubContext ? React.useContext(HubContext) : null,
+      top = (hub && hub.marginTop) || 0,
+      boxStyle = { flex: 1, marginBottom: top };
     return createElement(
       View,
-      { style: { flex: 1, backgroundColor: wh.StockTile.MAT_COLOR } },
-      FocusLayer ? createElement(FocusLayer, { name: 'wh-page:' + id, style: { flex: 1 } }, body) : body
+      { style: { flex: 1, marginTop: -top, backgroundColor: wh.StockTile.MAT_COLOR } },
+      FocusLayer
+        ? createElement(
+            FocusLayer,
+            // Settings' focus settings: Up, Left and Right never leave the page (Up
+            // from its first row would move to Home's game row behind it).
+            { name: 'wh-page:' + id, style: boxStyle, focusCustomSettings: PAGE_FOCUS },
+            body
+          )
+        : createElement(View, { style: boxStyle }, body)
     );
   }
   // Add WH_PAGE_ROUTE to the main navigator's router, once. False when it is missing,
@@ -1369,6 +1387,9 @@
   //             back, l1, r1, square, options, ...); a null or '' label removes one
   //   function (state) -> {key: label}   any hints; state = {active, focused,
   //             items, settings} (settings: the widget has a settings menu)
+  // options.hints: labels for the hints under the focused tile, drawn by the stock
+  //   frame: {enter, square, l1, r1}. Square shows only while the widget handles it
+  //   (wh.onPressed); the frame's own Options hint is labelled "Options".
   wh.register = function (Component, options) {
     wh._c = Component;
     wh._o = options || null;
@@ -1787,11 +1808,33 @@
     wh._o = null;
     wh.__ferr = e;
   };
+  // The stock frame's keyGuide for a tile: {key: {title}} for the widget's hint
+  // labels (options.hints), Square only while the widget handles it. __wh asks the
+  // hub jsx wrapper to label the Options hint the frame adds (and is removed there);
+  // it is set only when that wrapper is in place.
+  var HINT_KEYS = ['enter', 'square', 'l1', 'r1'];
+  function frameGuide(hints, wanted) {
+    var guide = {},
+      any = false;
+    for (var i = 0; i < HINT_KEYS.length; i++) {
+      var key = HINT_KEYS[i],
+        label = hints && hints[key];
+      if (key === 'square' ? !wanted.Square : !label) continue;
+      guide[key] = { title: label ? String(label) : '' };
+      any = true;
+    }
+    if (wh.__jsxOk) {
+      guide.__wh = 1;
+      any = true;
+    }
+    return any ? guide : undefined;
+  }
   // Wrap the registered component in a hub tile and record it under its id.
   wh.__end = function () {
     var cfg = wh.config,
       Component = wh._c,
-      keyGuide = wh._o ? wh._o.keyGuide : null;
+      keyGuide = wh._o ? wh._o.keyGuide : null,
+      tileHints = (wh._o && wh._o.hints) || null;
     if (!Component) {
       logLine(
         wh.__ferr
@@ -2464,6 +2507,17 @@
                 // Menu rows are MenuListItemPS elements; each row applies its own change.
                 options: hasSettings ? wh.__buildOpts(cfg.settings, settings, setSetting) : undefined,
                 initialFocusOption: 0,
+                // Hints under the tile: the frame draws them from keyGuide and adds
+                // options itself. It binds onSquareKeyDown on its view only when
+                // interactData has a square entry; the key itself still reaches the
+                // tile view first.
+                keyGuide: frameGuide(tileHints, wanted),
+                interactData: wanted.Square ? { square: { interactCta: 'widget shortcut' } } : undefined,
+                onSquareKeyDown: wanted.Square
+                  ? function (e) {
+                      return onButton('Square', e);
+                    }
+                  : undefined,
               },
               hidden ? { focusable: false } : null)
             )
@@ -3543,11 +3597,23 @@
   // Rows the jsx wrapper may enable: the shown part's map (null = no split shown), and
   // whether the whole layout has more than EDIT_MIN_PLACED widgets placed.
   var editGate = { ids: null, open: false };
-  function wrapEditRows(runtime) {
+  // The wrapper also labels the Options hint under our tiles: the stock frame builds
+  // the hint row's guide as {...keyGuide, options: {title: ''}}, so our keyGuide
+  // carries __wh and the guide is rewritten here, for our tiles only.
+  function wrapHubJsx(runtime) {
     var stockJsx = runtime && runtime.jsx;
     if (typeof stockJsx !== 'function') return false;
     if (stockJsx.__wh) return true;
     var jsx = function (type, props) {
+      var guide = props && props.guide;
+      if (guide && guide.__wh) {
+        var relabeled = root.Object.assign({}, guide);
+        delete relabeled.__wh;
+        if (relabeled.options) relabeled.options = root.Object.assign({}, relabeled.options, { title: 'Options' });
+        var guideArgs = root.Array.prototype.slice.call(arguments);
+        guideArgs[1] = root.Object.assign({}, props, { guide: relabeled });
+        return stockJsx.apply(this, guideArgs);
+      }
       if (
         props &&
         props.enabled === false &&
@@ -3568,6 +3634,19 @@
     runtime.jsx = jsx;
     return runtime.jsx === jsx;
   }
+  // Install the hub jsx wrapper once; wh.__jsxOk tells tiles they may mark keyGuide.
+  wh.__hubJsx = function () {
+    if (wh.__jsxOk !== undefined) return wh.__jsxOk;
+    var hubRequire = root.__whRequire,
+      id = (root.__wh_hubmods || {}).jsxRuntime;
+    try {
+      wh.__jsxOk = typeof hubRequire === 'function' && !!id && wrapHubJsx(hubRequire(id));
+    } catch (e) {
+      wh.__jsxOk = false;
+    }
+    if (!wh.__jsxOk && !root.__wh_iscc) logLine('hub jsx runtime not found: hint labels and the edit list minimum use stock behavior', 0, 1);
+    return wh.__jsxOk;
+  };
   wh.__editLists = function () {
     var hubRequire = root.__whRequire,
       mods = root.__wh_hubmods || {},
@@ -3581,12 +3660,7 @@
         Stock = menu && menu['default'];
       if (!Stock) throw new Error('Edit Widgets list not found');
       if (Stock.__wh) return;
-      var gateOk = false;
-      try {
-        gateOk = wrapEditRows(mods.jsxRuntime ? hubRequire(mods.jsxRuntime) : null);
-      } catch (e) {}
-      if (!gateOk)
-        logLine('edit list: jsx runtime not found, each list counts only its own widgets toward the minimum', 0, 1);
+      wh.__hubJsx();
       var Lists = function (props) {
         var listState = React.useState(false),
           custom = listState[0],
@@ -3664,9 +3738,13 @@
             })
           );
         }
+        // The stock list's root is height '100%' of its parent (the edit row), and it
+        // scrolls inside that height. The wrapper takes the parent's full height for
+        // it; without that the list grows to all its rows, never scrolls, and is
+        // centered, so its first and last rows run off the screen.
         return createElement(
           View,
-          { style: props.style },
+          { style: [props.style, { height: '100%' }] },
           createElement(
             View,
             {
@@ -3699,7 +3777,7 @@
               key: listKey,
               map: listMap,
               config: parts.config,
-              style: { flex: 1 },
+              style: undefined,
             })
           )
         );
@@ -4426,6 +4504,7 @@
           } catch (e) {
             logLine('registering into WIDGET_MAP failed: ' + errorText(e), 0, 1);
           }
+          wh.__hubJsx();
           wh.__registerEditList();
           wh.__layoutBackup();
           wh.__bgPersist();
