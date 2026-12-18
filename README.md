@@ -24,8 +24,8 @@ Add your own widgets to the PS5 Welcome Hub — injected into the running hub at
 
 ## Before Installing
 
-> [!IMPORTANT]
-> **Install and run [WelcomeHubActivator](https://github.com/ghost1372/WelcomeHubActivator) by [@ghost1372](https://github.com/ghost1372) first.** The PS5 Welcome Hub must be activated before custom widgets can run.
+> [!NOTE]
+> **No separate activator is needed.** If the Welcome Hub is hidden on your console, the payload turns it on: it marks the hub visible in the console's app database (`/system_data/priv/mms/app.db`) for every user, adds a small trigger that keeps it visible, and restarts Home once. A copy of the database is saved to `/data/wh-widgets/app.db.before-whbridge` before the first change. On a console where the hub is already on, it only adds the trigger and nothing restarts.
 
 - **Supported firmware: PS5 11.20, 11.40, 11.60, 13.20, 13.40 and 13.60.** On other firmware the payload still installs and patches the Welcome Hub on the console, untested. See [Testing and current status](#testing-and-current-status) for what each has been verified on, and how to help add another firmware.
 - A PS5 with a homebrew environment and a way to load an ELF payload is required.
@@ -33,7 +33,7 @@ Add your own widgets to the PS5 Welcome Hub — injected into the running hub at
 
 ## Installing
 
-There is nothing else to install: the widget loader lives inside the payload. It stays resident as the widget asset server, and everything it does is in memory — a reboot removes it, so run the payload again to bring the widgets back.
+There is nothing else to install: the widget loader lives inside the payload. It stays resident as the widget asset server, and the widgets live in memory — a reboot removes them, so run the payload again to bring them back. (Only the Welcome Hub activation above is saved on the console.) When a newer release is out, the payload's launch notification says so.
 
 ### Payload Manager (custom source)
 
@@ -56,7 +56,7 @@ Send `wh_bridge.elf` from the [releases](https://github.com/geodox/ps5-wh-widget
 
 ### Adding Widgets
 
-Open **Welcome Hub Settings → Widget Store** on the console, or visit `http://<ps5-ip>:8098/` (or `http://127.0.0.1:8098/__store` in the console browser / BrowserPS5) from any phone, tablet, or PC on your network to browse, install, update, and remove widgets from the official [`widgets.json`](widgets.json) catalog or your own custom `widgets.json` sources — no FTP needed. See [Publishing a Widget Repository](docs/sdk/widget-repos.md) to host your own widget catalog.
+Press **Widget Store** in the Welcome Hub's button row (next to Edit Widgets and Settings) on the console, or visit `http://<ps5-ip>:8098/` (or `http://127.0.0.1:8098/__store` in the console browser / BrowserPS5) from any phone, tablet, or PC on your network to browse, install, update, and remove widgets from the official [`widgets.json`](widgets.json) catalog or your own custom `widgets.json` sources — no FTP needed. See [Publishing a Widget Repository](docs/sdk/widget-repos.md) to host your own widget catalog.
 
 You can also install widgets manually by placing each unpacked widget in its own folder on the console:
 
@@ -122,17 +122,17 @@ It only reads from the console and writes `hub_fw<NNNN>_<hash>.hbc` on your PC. 
 
 ### Control Center Widgets
 
-Press the PS button and your widgets appear in the Control Center, in the card space above the function bar. The Control Center keeps running during a game, so this is how you see widgets in-game.
+Turn it on in **Welcome Hub Settings → Control Center**, then press the PS button: your widgets appear in the Control Center, in the card space above the function bar. The Control Center keeps running during a game, so this is how you see widgets in-game.
 
 ![Payload Monitor, Payload Launcher, Console Stats and Network Info in the Control Center](img/cc_widgets.png)
 
 - The panel shows the custom widgets you placed on the Welcome Hub, in the same order and sizes (up to three columns).
 - **L2 / R2** switches between your widgets and the stock action cards. A selected card or VR mode always shows the stock cards.
-- **Welcome Hub Settings → Control Center** picks the view each open starts with: **Widgets** (default) or **Cards**.
+- **Welcome Hub Settings → Control Center**: **Off** (default, the PS button menu stays stock), or the view each open starts with: **Widgets** or **Cards**.
 - Down from the bottom tile moves to the function bar; Back from an entered tile leaves the tile instead of closing the Control Center.
 - If ShellUI ever restarts while the panel is open, the next start shows the stock cards once, so a crash cannot repeat right away.
 
-Verified on 13.20. Other firmwares are untested; on any problem, switch the setting to **Cards**.
+Verified on 13.20. Other firmwares are untested; on any problem, switch the setting to **Off**.
 
 ## 🔄 Applying Widget Changes
 
@@ -159,7 +159,7 @@ These widgets ship with the project, ready to use and as starting points for you
 | :--- | :--- |
 | **Payload Monitor** | Lists the homebrew payloads running on the console with their PID and memory use, updating live. A long list turns pages by itself; L1 / R1 page it while the tile is focused. |
 | **Console Stats** | CPU and SoC temperature, fan speed, optional SoC power & CPU/GFX clocks, free space and a usage bar per drive (console storage, M.2, USB), and uptime. Pauses while the tiles are covered. |
-| **Network Info** | Local IP address, Wi-Fi signal strength (percentage, dBm, bar), SSID, band/channel, NAT type, and connection uptime — read directly from ShellUI's native network modules, completely offline. |
+| **Network Info** | Local IP address, Wi-Fi signal strength (percentage, dBm, bar), SSID, band/channel, NAT type and connection uptime, read directly from ShellUI's native network modules — plus whether your DNS blocks Sony's firmware update servers (names are only looked up, never contacted). |
 | **Home Assistant** | Shows and controls your Home Assistant entities, as cards: lights, switches, sensors, climate, covers, locks, media players and more. X toggles or runs one; the full-screen page adds brightness, volume and position sliders, target temperature and mode, and the entity chooser. Unlocking and opening a garage door ask first. Needs a token in its `config.json`: see its [README](sample-widgets/home-assistant/README.md). |
 | **Weather** | Current weather and forecast for your saved places, anywhere in the world: search by city or postal code, switch places with L1 / R1. Background photos for the current weather, a 5-day forecast and hourly details at the larger sizes, units from the console's region or your choice. Based on VintendoPower's Weather widget; see its [README](sample-widgets/weather/README.md). |
 | **Payload Launcher** | Shows the payload web pages answering on the console (Payload Manager, PKG Manager, ShadowMount+, ...) as cards; press X on one to open it in the console's browser. |
@@ -215,7 +215,7 @@ Screenshots from other setups, shared by the [NiDUS](https://github.com/manchild
 ## ❤️ Credits
 
 - **[VintendoPower](https://github.com/manchildtechnologies-ui)** — co-author.
-- **[@ghost1372](https://github.com/ghost1372)** — [WelcomeHubActivator](https://github.com/ghost1372/WelcomeHubActivator), which enables the Welcome Hub where it is not already active, and the projects it credits.
+- **[@ghost1372](https://github.com/ghost1372)** — [WelcomeHubActivator](https://github.com/ghost1372/WelcomeHubActivator), which first showed how to enable the Welcome Hub where it is not already active, and the projects it credits.
 - **[NiDUS](https://github.com/manchildtechnologies-ui/NiDUS)** — the community screenshots in the showcase above, and the in-place refresh approach (fingerprint + revision-stamped prelude) this loader's widget reload is based on.
 - **PS5 homebrew community** — [ps5-payload-sdk](https://github.com/ps5-payload-dev/ps5-payload-sdk) and the payload tooling this project builds with.
 
@@ -231,4 +231,4 @@ This is an independent, unofficial community homebrew project. It is not affilia
 
 ## License
 
-Released under the MIT license — see [LICENSE](LICENSE).
+Released under the MIT license — see [LICENSE](LICENSE). The payload includes [SQLite](https://sqlite.org/) (public domain), downloaded by `framework/build.sh` at build time.

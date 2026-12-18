@@ -1,5 +1,7 @@
-/* Recovery: SIGKILL SceShellUI so the launch daemon respawns it fresh.
- * Keeps the jailbreak (kernel stays exploited). Elevates ucred for permission. */
+/* Recovery: restart SceShellUI so the launch daemon respawns it fresh. Keeps the
+ * jailbreak (kernel stays exploited). The restart goes through the shared
+ * coordinator, so cooperating payloads (and our resident server) know it was
+ * deliberate; one-shot, so it drives the coordinator itself until it is done. */
 #include <errno.h>
 #include <signal.h>
 #include <stdio.h>
@@ -9,28 +11,29 @@
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include <fcntl.h>
+#include "coord.h"
 #include "remote.h"
 #include "util.h"
 
 #define OUT(...) do { klog_printf("[whk] " __VA_ARGS__); printf("[whk] " __VA_ARGS__); } while (0)
 
+static void toast(const char* msg){ notify("%s", msg); }
+
 int main(void) {
   pid_t pid = find_pid("SceShellUI");
   OUT("SceShellUI pid=%d\n", pid);
   if (pid < 0) { OUT("not found\n"); return 1; }
-  /* Tell the resident payload this restart is deliberate (its mtime is read). */
-  int mk = open(WH_KILL_MARK, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0644);
-  if (mk >= 0) { (void)!write(mk, "kill\n", 5); close(mk); }
-  pid_t me = getpid();
-  uint8_t caps[16], priv[16]; memset(priv, 0xff, sizeof priv);
-  uint64_t authid = kernel_get_ucred_authid(me);
-  kernel_get_ucred_caps(me, caps);
-  kernel_set_ucred_authid(me, 0x4800000000010003l);
-  kernel_set_ucred_caps(me, priv);
-  int r = kill(pid, SIGKILL);
-  int e = errno;
-  kernel_set_ucred_authid(me, authid);
-  kernel_set_ucred_caps(me, caps);
-  OUT("kill(%d, SIGKILL) = %d (errno=%d)\n", pid, r, e);
-  return 0;
+  if (shellui_coord_request("whctl", pid, SHELLUI_COORD_IMMEDIATE, SHELLUI_COORD_IMMEDIATE)) {
+    OUT("restart request failed (errno=%d)\n", errno);
+    return 1;
+  }
+  /* A resident payload may run the restart first; either way the pid changes. */
+  for (int t = 0; t < 100; t++) {           /* up to ~10 s */
+    int r = shellui_coord_tick(pid, toast);
+    if (r == 2) { OUT("SceShellUI %d restarted\n", pid); return 0; }
+    if (find_pid("SceShellUI") != pid) { OUT("SceShellUI %d restarted (by another payload)\n", pid); return 0; }
+    usleep(100000);
+  }
+  OUT("SceShellUI %d not restarted in 10 s\n", pid);
+  return 1;
 }

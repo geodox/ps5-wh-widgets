@@ -1,12 +1,24 @@
-// network-info - local IP, Wi-Fi signal, band, channel, link state and uptime,
+// network-info - local IP, Wi-Fi signal, band, channel, link state and link uptime,
 // read directly from ShellUI's RN-PS native network modules (completely offline,
-// no payload round-trip). Square opens the console's network settings.
+// no payload round-trip), and whether the console's DNS blocks Sony's firmware
+// update servers (the payload's /__dns endpoint, which only resolves names).
+// Square opens the console's network settings.
 (function (wh) {
   var React = wh.React;
   var View = wh.View;
   var Label = wh.Label;
   var ce = React.createElement;
   var F = wh.FontSizePS;
+
+  var DNS_URL = 'http://127.0.0.1:8098/__dns';
+  // /__dns state -> [cell value, style key]
+  var UPDATE_STATES = {
+    blocked: ['Blocked', 'good'],
+    partial: ['Partial', 'warn'],
+    open: ['Open', 'bad'],
+    offline: ['No DNS', null],
+    checking: ['...', null]
+  };
 
   var styles = wh.StyleSheet.create({
     body: { flex: 1, padding: 16 },
@@ -96,10 +108,17 @@
     );
   }
 
+  function updatesCell(state) {
+    var s = UPDATE_STATES[state] || ['-', null];
+    return ce(Cell, { value: s[0], caption: 'Updates', style: s[1] ? styles[s[1]] : null });
+  }
+
   function NetworkInfo(props) {
     var settings = props.settings || {};
     var refreshMs = (parseInt(settings.refresh, 10) || 5) * 1000;
     var showSsid = settings.showSsid !== 'off';
+    var showUpdates = settings.showUpdates !== 'off';
+    var us = React.useState(null), updates = us[0], setUpdates = us[1];
     var st = React.useState(null), info = st[0], setInfo = st[1];
     var er = React.useState(null), err = er[0], setErr = er[1];
     var hubVisible = props.hubVisible !== false;
@@ -155,6 +174,23 @@
       return function () { live = false; clearInterval(id); };
     }, [hubVisible, refreshMs]);
 
+    // Update-server blocking changes rarely: poll slowly (the payload caches 60 s).
+    React.useEffect(function () {
+      if (!hubVisible || !showUpdates) return;
+      var live = true;
+      function check() {
+        globalThis.fetch(DNS_URL).then(function (r) { return r.json(); }).then(
+          function (j) { if (live) setUpdates(j && j.updates); },
+          function () { if (live) setUpdates(null); }
+        );
+      }
+      check();
+      // The first answer is "checking" while the payload resolves: ask again soon.
+      var soon = setTimeout(check, 4000);
+      var id = setInterval(check, 30000);
+      return function () { live = false; clearTimeout(soon); clearInterval(id); };
+    }, [hubVisible, showUpdates]);
+
     var cfg = props.config || {};
     var W = props.width || 504, H = props.height || 152;
     var inner = W - 32;
@@ -171,6 +207,8 @@
       else if (d.link == null) badge = 'Unavailable';
       else if (isWired) badge = 'Wired';
       else if (isWifi) badge = band ? 'Wi-Fi ' + band : 'Wi-Fi';
+      // How long the link has been up, after the connection type.
+      if (badge && connected && d.elapsed != null) badge += ' - ' + formatDuration(d.elapsed);
     }
 
     var sigVal = '-';
@@ -193,7 +231,7 @@
         { key: 'c1', style: styles.cells },
         ce(Cell, { wide: true, value: d.ip || '-', caption: 'Local IP' }),
         ce(Cell, { value: sigVal, caption: isWired ? 'Link' : 'Signal', style: sigSty }),
-        ce(Cell, { value: connected ? formatDuration(d.elapsed) : '-', caption: 'Connected' })
+        showUpdates ? updatesCell(updates) : null
       )
     ];
 

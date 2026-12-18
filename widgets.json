@@ -60,7 +60,7 @@
     {
       "id": "network-info",
       "name": "Network Info",
-      "description": "Local IP, Wi-Fi signal, band, channel and link status \u2014 completely offline.",
+      "description": "Local IP, Wi-Fi signal, band, channel and link status, and whether your DNS blocks Sony's firmware update servers.",
       "version": "26.12.18 beta",
       "author": "geodox",
       "category": "System",

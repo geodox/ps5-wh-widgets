@@ -46,8 +46,9 @@ Widgets list *and* in `wh.Title`, tinted white like stock glyphs.
 * An app icon on a coloured tile needs converting: keep the light glyph, drop the
   tile background, and export at 112px with transparency. There is no bundled
   converter; use your image editor.
-* If the image glyph fails or stalls (4 s) the stock `iconFallback` glyph is shown
-  instead.
+* If the image glyph fails to load, the stock `iconFallback` glyph is shown
+  instead. A slow glyph is never swapped out mid-load: removing an image while it
+  is still loading can crash ShellUI.
 
 ## 3. Any image in your widget
 

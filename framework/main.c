@@ -18,6 +18,8 @@
  *   install.c    build the code cave, write it, point the vtable slot at it
  *   server.c     HTTP asset/log/settings server + rehook watch
  *   game.c       the running game, for /__game
+ *   activate.c   show the Welcome Hub on Home (app database), keep it shown
+ *   update.c     is a newer release published (shown in the launch notification)
  *   main.c       this file: startup and the user-facing summary */
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,6 +28,8 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <ps5/kernel.h>
+#include "activate.h"
+#include "coord.h"
 #include "bridge.h"
 #include "cave.h"
 #include "hubauto.h"
@@ -33,6 +37,7 @@
 #include "prelude.h"
 #include "remote.h"
 #include "server.h"
+#include "update.h"
 #include "util.h"
 
 /* The Welcome Hub builds on this console, for wh.log: consoles on one firmware
@@ -119,6 +124,9 @@ int main(void){
   for (size_t i = 0; i < br->n; i++)
     LOG("start fw=%08x hub build %zu/%zu: delta=%zuB -> bridge %zuB for hub %lluB\n", fw, i + 1, br->n,
         br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);
+  /* The hub has to be on Home for its widgets to show; Home picks up a change
+   * only after a ShellUI restart, done once the install below is in place. */
+  int activated = wh_hub_activate();
   pid_t pid = find_pid("SceShellUI");
   if (pid < 0) { notify("WHBridge failed: ShellUI not found"); return 1; }
   /* Claim the generation first: a resident older payload stops reinstalling (it
@@ -141,12 +149,25 @@ int main(void){
     if (wh_wbad) snprintf(wsum, sizeof wsum, "\nWidgets: %d loaded, %d failed (%s%s)", wh_wok, wh_wbad, wh_wfail, wh_wmore ? ", ..." : "");
     else snprintf(wsum, sizeof wsum, "\nWidgets: %d loaded", wh_wok);
   }
+  wh_update_start();
+  char newer[32], upd[64] = "";
+  if (wh_update_newer(newer, sizeof newer, 3000)) snprintf(upd, sizeof upd, "\nUpdate available: v%s", newer);
   if (as >= 0) {
-    if (plain) notify("%s  v%s%s\nAsset server: running", hook, WH_VERSION, wsum);
-    else notify("%s (rc=%d)  v%s\nAsset server: running", hook, rc, WH_VERSION);
+    /* Hub just made visible: restart ShellUI so Home lists it. The request goes to
+     * the shared coordinator, which the asset loop drives: one restart for every
+     * payload that asks around now, and the loop reinstalls into the new ShellUI. */
+    int restart = activated > 0 && rc == WH_OK;
+    if (restart) snprintf(wsum + strlen(wsum), sizeof wsum - strlen(wsum), "\nWelcome Hub enabled: restarting Home");
+    if (plain) notify("%s  v%s%s\nAsset server: running%s", hook, WH_VERSION, wsum, upd);
+    else notify("%s (rc=%d)  v%s\nAsset server: running%s", hook, rc, WH_VERSION, upd);
+    if (restart) {
+      if (shellui_coord_request(WH_COORD_NAME, pid, 0, 0)) wh_flog("activator", "ShellUI restart request failed; sign out and back in to see the Welcome Hub");
+      else wh_flog("activator", "ShellUI restart requested so Home lists the Welcome Hub");
+    }
     wh_asset_loop(as, gen, pid, br, rc == WH_OK);   /* does not return */
   }
-  if (plain) notify("%s  v%s%s\nAsset server: not running (%s)", hook, WH_VERSION, wsum, why);
-  else notify("%s (rc=%d)  v%s\nAsset server: not running (%s)", hook, rc, WH_VERSION, why);
+  if (activated > 0) wh_flog("activator", "sign out and back in to see the Welcome Hub");
+  if (plain) notify("%s  v%s%s\nAsset server: not running (%s)%s", hook, WH_VERSION, wsum, why, upd);
+  else notify("%s (rc=%d)  v%s\nAsset server: not running (%s)%s", hook, rc, WH_VERSION, why, upd);
   return rc;
 }

@@ -3,14 +3,17 @@
  * The hub's Image component only loads http:// (data:/file: URIs fail), so the
  * installer stays resident and serves widget images to ShellUI over loopback.
  * Deliberately minimal and locked down:
- *   - binds 127.0.0.1 only (unreachable from the LAN); one request at a time
- *   - GET only; request line capped at 1 KB; 2 s read/write timeouts
+ *   - loopback-only endpoints refuse LAN peers; requests are served one at a time,
+ *     except background streams (/__bg/), which run on their own threads (at most
+ *     WH_BG_WORKERS) so a playing video never holds up the hub's other requests
+ *   - GET only (plus HEAD for /__bg/); request headers capped at 2 KB; 5 s read/write timeouts
  *   - path must be exactly /<dir>/<file>, each [A-Za-z0-9._-]{1,64}, no leading
  *     '.', no ".."; served from WH_WIDGETS_DIR only, O_NOFOLLOW, regular files
  *   - image types only (.png .jpg .jpeg), <= 1 MB; no listings, no other methods
  *
  * It also carries the loader's log/settings endpoints (/__log, /__wget, /__wset),
  * app launch (/__launch), widget notifications (/__notify), console stats (/__stats),
+ * whether DNS blocks Sony's update servers (/__dns),
  * the running game (/__game), the log download (/wh.log, LAN) and keeps the hook alive: if ShellUI respawns,
  * it reinstalls before the next focus (unless the crash-loop guard paused it), it rebuilds the prelude when the widget
  * sources change, it patches a hub build no delta covers (hubauto.c), and it retires when a newer install bumps the
@@ -33,11 +36,13 @@
 #include <sys/mount.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
+#include <netdb.h>
 #include <poll.h>
 #include <ps5/kernel.h>
 #include <ps5/klog.h>
 #include "server.h"
 #include "cave.h"
+#include "coord.h"
 #include "game.h"
 #include "hubauto.h"
 #include "install.h"
@@ -147,15 +152,19 @@ static int wh_shellui_resolve(void){
   g_shellui_state = 1;
   return 0;
 }
+/* /__launch (request loop) and the hub reload thread both launch URIs: one at a time. */
+static pthread_mutex_t g_launch_lock = PTHREAD_MUTEX_INITIALIZER;
 static int wh_native_launch(const char* uri){
-  if (wh_shellui_resolve()) return -1;
-  WHLaunchUriParam param = { sizeof(WHLaunchUriParam), 0 };
-  if (wh_user_service()) {
+  pthread_mutex_lock(&g_launch_lock);
+  int rc = -1;
+  if (!wh_shellui_resolve()) {
+    WHLaunchUriParam param = { sizeof(WHLaunchUriParam), 0 };
     uint32_t user = 0;
-    if (sceUserServiceGetForegroundUser(&user)) { wh_flog("assets", "no foreground user"); return -2; }
-    param.userId = user;
+    if (wh_user_service() && sceUserServiceGetForegroundUser(&user)) { wh_flog("assets", "no foreground user"); rc = -2; }
+    else { param.userId = user; rc = g_shellui_launch(uri, &param); }
   }
-  return g_shellui_launch(uri, &param);
+  pthread_mutex_unlock(&g_launch_lock);
+  return rc;
 }
 /* GET /__launch?uri=<url-encoded URI> -> sceShellUIUtilLaunchByUri(uri). */
 #define WH_URI_MAX 512
@@ -287,6 +296,63 @@ static void wh_json_int(char* b, size_t cap, size_t* o, const char* key, int ok,
   if (*o >= cap) return;
   int n = ok ? snprintf(b + *o, cap - *o, "\"%s\":%lld,", key, v) : snprintf(b + *o, cap - *o, "\"%s\":null,", key);
   if (n > 0) *o += (size_t)n;
+}
+/* GET /__dns -> {"updates": state} for Network Info: whether the console's DNS
+ * blocks Sony's firmware update servers. Only resolves names, never connects.
+ * The update host is f<region>01.ps5.update.playstation.net; a name that does not
+ * resolve, or resolves to 0.0.0.0, loopback or a private address (a DNS sinkhole),
+ * counts as blocked. github.com is the control: if it does not resolve either,
+ * there is no working DNS and the state is "offline". Lookups can take seconds, so
+ * they run on a worker thread; the endpoint answers from the last result (state
+ * "checking" before the first) and starts a new lookup when it is over 60 s old. */
+static const char* const WH_UPDATE_HOSTS[] = {
+  "fus01.ps5.update.playstation.net", "feu01.ps5.update.playstation.net", "fjp01.ps5.update.playstation.net",
+};
+static pthread_mutex_t g_dns_lock = PTHREAD_MUTEX_INITIALIZER;
+static const char* g_dns_state = "checking";
+static time_t g_dns_at = 0;
+static int g_dns_busy = 0;
+/* 1 resolves to a public IPv4 address, 0 blocked or sinkholed. */
+static int wh_dns_public(const char* host){
+  struct addrinfo hints, *res = 0;
+  memset(&hints, 0, sizeof hints);
+  hints.ai_family = AF_INET; hints.ai_socktype = SOCK_STREAM;
+  if (getaddrinfo(host, 0, &hints, &res) || !res) return 0;
+  int pub = 0;
+  for (struct addrinfo* a = res; a && !pub; a = a->ai_next) {
+    uint32_t ip = ntohl(((struct sockaddr_in*)a->ai_addr)->sin_addr.s_addr);
+    uint8_t o1 = ip >> 24, o2 = (ip >> 16) & 0xff;
+    pub = !(o1 == 0 || o1 == 127 || o1 == 10 || (o1 == 172 && o2 >= 16 && o2 <= 31) ||
+            (o1 == 192 && o2 == 168) || (o1 == 169 && o2 == 254));
+  }
+  freeaddrinfo(res);
+  return pub;
+}
+static void* wh_dns_thread(void* arg){
+  (void)arg;
+  int open_n = 0, n = (int)(sizeof WH_UPDATE_HOSTS / sizeof WH_UPDATE_HOSTS[0]);
+  for (int i = 0; i < n; i++) open_n += wh_dns_public(WH_UPDATE_HOSTS[i]);
+  const char* st = open_n == n ? "open" : open_n ? "partial" : "blocked";
+  if (!open_n && !wh_dns_public("github.com")) st = "offline";
+  pthread_mutex_lock(&g_dns_lock);
+  if (strcmp(st, g_dns_state)) wh_flog("assets", "update servers: %s", st);
+  g_dns_state = st; g_dns_at = time(0); g_dns_busy = 0;
+  pthread_mutex_unlock(&g_dns_lock);
+  return 0;
+}
+static void wh_dns_action(int c){
+  pthread_mutex_lock(&g_dns_lock);
+  const char* st = g_dns_state;
+  if (!g_dns_busy && time(0) - g_dns_at >= 60) {
+    pthread_attr_t attr; pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t th;
+    g_dns_busy = !pthread_create(&th, &attr, wh_dns_thread, 0);
+    pthread_attr_destroy(&attr);
+  }
+  pthread_mutex_unlock(&g_dns_lock);
+  char j[48]; snprintf(j, sizeof j, "{\"updates\":\"%s\"}", st);
+  wh_reply_json(c, 200, j);
 }
 static void wh_stats_action(int c){
   static int logged = 0;
@@ -481,8 +547,9 @@ static void wh_backgrounds_list(int c){
     "HTTP/1.0 200 OK\r\nContent-Type: application/json\r\nContent-Length: %zu\r\nConnection: close\r\n\r\n", blen);
   wh_send_all(c, h, (size_t)hn); wh_send_all(c, body, blen);
 }
-/* GET /__bg/<file> -> serve custom background image or .mp4 (with HTTP Range) from WH_BG_DIR. */
-static void wh_bg_asset(int c, char* name, const char* range_hdr){
+/* GET|HEAD /__bg/<file> -> serve custom background image or .mp4 (with HTTP Range) from WH_BG_DIR.
+ * Runs on a worker thread (wh_bg_spawn): touches no shared state but the log. */
+static void wh_bg_asset(int c, char* name, const char* range_hdr, int head){
   char* q = strchr(name, '?'); if (q) *q = 0;
   size_t fl = strlen(name);
   if (!wh_name_ok(name, fl) || strchr(name, '/')) { wh_reply(c, "404 Not Found"); return; }
@@ -543,8 +610,8 @@ static void wh_bg_asset(int c, char* name, const char* range_hdr){
       "HTTP/1.1 200 OK\r\nContent-Type: %s\r\nAccept-Ranges: bytes\r\nContent-Length: %ld\r\nCache-Control: max-age=60\r\nConnection: close\r\n\r\n",
       type, total);
   }
-  if (is_mp4) wh_flog("assets", "bg %s %s %ld-%ld/%ld", partial ? "206" : "200", name, start, end, total);
-  if (wh_send_all(c, h, (size_t)hn) < 0) { close(fd); return; }
+  if (is_mp4 && !head) wh_flog("assets", "bg %s %s %ld-%ld/%ld", partial ? "206" : "200", name, start, end, total);
+  if (wh_send_all(c, h, (size_t)hn) < 0 || head) { close(fd); return; }
   char buf[16384]; long rem = clen;
   while (rem > 0) {
     ssize_t r = read(fd, buf, rem > (long)sizeof buf ? sizeof buf : (size_t)rem);
@@ -553,6 +620,41 @@ static void wh_bg_asset(int c, char* name, const char* range_hdr){
     rem -= (long)r;
   }
   close(fd);
+}
+/* A background stream can last as long as the video plays (and stall for a send
+ * timeout per chunk), so each one gets a detached thread that owns the socket.
+ * Past WH_BG_WORKERS live streams, the request is served inline as before. */
+#define WH_BG_WORKERS 4
+static volatile int g_bg_workers = 0;
+struct wh_bg_job { int c, head; char name[96], range[64]; };
+static void* wh_bg_thread(void* arg){
+  struct wh_bg_job* j = (struct wh_bg_job*)arg;
+  wh_bg_asset(j->c, j->name, j->range[0] ? j->range : 0, j->head);
+  close(j->c);
+  free(j);
+  __sync_fetch_and_sub(&g_bg_workers, 1);
+  return 0;
+}
+/* 1 if a worker took the connection (it closes c), 0 if the caller must serve it. */
+static int wh_bg_spawn(int c, const char* name, const char* range, int head){
+  struct wh_bg_job* j;
+  if (strlen(name) >= sizeof j->name) return 0;
+  if (__sync_add_and_fetch(&g_bg_workers, 1) > WH_BG_WORKERS) { __sync_fetch_and_sub(&g_bg_workers, 1); return 0; }
+  j = (struct wh_bg_job*)malloc(sizeof *j);
+  if (j) {
+    j->c = c; j->head = head;
+    snprintf(j->name, sizeof j->name, "%s", name);
+    snprintf(j->range, sizeof j->range, "%s", range);
+    pthread_attr_t attr; pthread_attr_init(&attr);
+    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+    pthread_t th;
+    int rc = pthread_create(&th, &attr, wh_bg_thread, j);
+    pthread_attr_destroy(&attr);
+    if (!rc) return 1;
+    free(j);
+  }
+  __sync_fetch_and_sub(&g_bg_workers, 1);
+  return 0;
 }
 /* ---- Built-in Widget Store (/__store, LAN + loopback) -------------------- */
 #define WH_STORE_SOURCES WH_WIDGETS_DIR "/.store.json"
@@ -724,7 +826,8 @@ static void wh_store_sources(int c, const char* body, size_t blen){
   wh_flog("assets", "store: saved sources (%zuB)", blen);
   wh_reply_json(c, 200, "{\"ok\":true}");
 }
-static void wh_asset_conn(int c, int is_local){
+/* Returns 1 when a worker thread took ownership of c (do not close it). */
+static int wh_asset_conn(int c, int is_local){
   char req[2048]; size_t got = 0; char* hdr_end = 0;
   while (got < sizeof req - 1){
     ssize_t r = read(c, req + got, sizeof req - 1 - got);
@@ -734,9 +837,9 @@ static void wh_asset_conn(int c, int is_local){
     if (hdr_end) break;
   }
   req[got] = 0;
-  if (!hdr_end) { wh_reply(c, "400 Bad Request"); return; }
+  if (!hdr_end) { wh_reply(c, "400 Bad Request"); return 0; }
   char* eol = strstr(req, "\r\n");
-  if (!eol) { wh_reply(c, "400 Bad Request"); return; }
+  if (!eol) { wh_reply(c, "400 Bad Request"); return 0; }
   char range[64] = ""; long clen_hdr = 0;
   for (char* p = eol + 2; p && p < hdr_end; ) {
     char* nl = strstr(p, "\r\n");
@@ -753,12 +856,12 @@ static void wh_asset_conn(int c, int is_local){
   *eol = 0;
   if (!strncmp(req, "POST /__store/", 14)) {
     g_store_active = time(0);
-    if (clen_hdr < 0 || clen_hdr > WH_ASSET_MAX) { wh_reply(c, "413 Payload Too Large"); return; }
+    if (clen_hdr < 0 || clen_hdr > WH_ASSET_MAX) { wh_reply(c, "413 Payload Too Large"); return 0; }
     char* path = req + 6;                    /* after "POST /" */
     char* sp = strchr(path, ' '); if (sp) *sp = 0;
     size_t need = (size_t)clen_hdr;
     char* body = (char*)malloc(need + 1);
-    if (!body) { wh_reply(c, "500 Internal Server Error"); return; }
+    if (!body) { wh_reply(c, "500 Internal Server Error"); return 0; }
     size_t hdr_len = (size_t)((hdr_end + 4) - req);
     size_t have = got > hdr_len ? got - hdr_len : 0;
     if (have > need) have = need;
@@ -769,55 +872,61 @@ static void wh_asset_conn(int c, int is_local){
       have += (size_t)r;
     }
     body[have] = 0;
-    if (have != need) { free(body); wh_reply(c, "400 Bad Request"); return; }
+    if (have != need) { free(body); wh_reply(c, "400 Bad Request"); return 0; }
     if (!strncmp(path, "__store/file?", 13)) wh_store_file(c, path + 13, body, have);
     else if (!strncmp(path, "__store/uninstall?", 18)) wh_store_uninstall(c, path + 18);
     else if (!strcmp(path, "__store/sources")) wh_store_sources(c, body, have);
     else wh_reply(c, "404 Not Found");
     free(body);
-    return;
+    return 0;
   }
-  if (strncmp(req, "GET /", 5)) { wh_reply(c, "405 Method Not Allowed"); return; }
-  char* path = req + 5;                      /* after "GET /" */
+  int head = !strncmp(req, "HEAD /__bg/", 11);   /* video players probe a background first */
+  if (strncmp(req, "GET /", 5) && !head) { wh_reply(c, "405 Method Not Allowed"); return 0; }
+  char* path = req + (head ? 6 : 5);         /* after "GET /" or "HEAD /" */
   char* sp = strchr(path, ' '); if (sp) *sp = 0;
-  if (!path[0] || !strcmp(path, "__store") || !strcmp(path, "__store/")) { g_store_active = time(0); wh_store_page(c); return; }
-  if (!strcmp(path, "__store/state") || !strncmp(path, "__store/state?", 14)) { g_store_active = time(0); wh_store_state(c); return; }
-  if (!strcmp(path, "__reload") || !strncmp(path, "__reload?", 9)) { wh_reload_action(c); return; }
-  if (!strcmp(path, "wh.log")) { wh_log_download(c); return; }
-  if (!is_local) { wh_reply(c, "403 Forbidden"); return; }
-  if (!strncmp(path, "__log?", 6)) { wh_log_endpoint(c, path + 6); return; }
-  if (!strncmp(path, "__wget?", 7)) { wh_settings_get(c, path + 7); return; }
-  if (!strncmp(path, "__wset?", 7)) { wh_settings_set(c, path + 7); return; }
-  if (!strncmp(path, "__launch?", 9)) { wh_launch_action(c, path + 9); return; }
-  if (!strncmp(path, "__notify?", 9)) { wh_notify_action(c, path + 9); return; }
-  if (!strcmp(path, "__stats") || !strncmp(path, "__stats?", 8)) { wh_stats_action(c); return; }
-  if (!strcmp(path, "__game") || !strncmp(path, "__game?", 7)) { char j[400]; wh_game_json(j, sizeof j); wh_reply_json(c, 200, j); return; }
-  if (!strcmp(path, "__backgrounds") || !strncmp(path, "__backgrounds?", 14)) { wh_backgrounds_list(c); return; }
-  if (!strncmp(path, "__bg/", 5)) { wh_bg_asset(c, path + 5, range[0] ? range : 0); return; }
+  if (!path[0] || !strcmp(path, "__store") || !strcmp(path, "__store/")) { g_store_active = time(0); wh_store_page(c); return 0; }
+  if (!strcmp(path, "__store/state") || !strncmp(path, "__store/state?", 14)) { g_store_active = time(0); wh_store_state(c); return 0; }
+  if (!strcmp(path, "__reload") || !strncmp(path, "__reload?", 9)) { wh_reload_action(c); return 0; }
+  if (!strcmp(path, "wh.log")) { wh_log_download(c); return 0; }
+  if (!is_local) { wh_reply(c, "403 Forbidden"); return 0; }
+  if (!strncmp(path, "__log?", 6)) { wh_log_endpoint(c, path + 6); return 0; }
+  if (!strncmp(path, "__wget?", 7)) { wh_settings_get(c, path + 7); return 0; }
+  if (!strncmp(path, "__wset?", 7)) { wh_settings_set(c, path + 7); return 0; }
+  if (!strncmp(path, "__launch?", 9)) { wh_launch_action(c, path + 9); return 0; }
+  if (!strncmp(path, "__notify?", 9)) { wh_notify_action(c, path + 9); return 0; }
+  if (!strcmp(path, "__stats") || !strncmp(path, "__stats?", 8)) { wh_stats_action(c); return 0; }
+  if (!strcmp(path, "__dns") || !strncmp(path, "__dns?", 6)) { wh_dns_action(c); return 0; }
+  if (!strcmp(path, "__game") || !strncmp(path, "__game?", 7)) { char j[400]; wh_game_json(j, sizeof j); wh_reply_json(c, 200, j); return 0; }
+  if (!strcmp(path, "__backgrounds") || !strncmp(path, "__backgrounds?", 14)) { wh_backgrounds_list(c); return 0; }
+  if (!strncmp(path, "__bg/", 5)) {
+    if (wh_bg_spawn(c, path + 5, range, head)) return 1;
+    wh_bg_asset(c, path + 5, range[0] ? range : 0, head); return 0;
+  }
   char shown[100]; snprintf(shown, sizeof shown, "%s", path);   /* for refused-request log lines */
   char* q = strchr(path, '?');  if (q) *q = 0;
   char* sl = strchr(path, '/');
-  if (!sl || strchr(sl + 1, '/')) { wh_flog("assets", "refused /%s: path is not /<widget>/<file>", shown); wh_reply(c, "404 Not Found"); return; }
+  if (!sl || strchr(sl + 1, '/')) { wh_flog("assets", "refused /%s: path is not /<widget>/<file>", shown); wh_reply(c, "404 Not Found"); return 0; }
   size_t dl = (size_t)(sl - path), fl = strlen(sl + 1);
-  if (!wh_name_ok(path, dl) || !wh_name_ok(sl + 1, fl)) { wh_flog("assets", "refused /%s: invalid characters in name", shown); wh_reply(c, "404 Not Found"); return; }
+  if (!wh_name_ok(path, dl) || !wh_name_ok(sl + 1, fl)) { wh_flog("assets", "refused /%s: invalid characters in name", shown); wh_reply(c, "404 Not Found"); return 0; }
   const char* type = wh_img_type(sl + 1);
-  if (!type) { wh_flog("assets", "refused /%s: not a .png/.jpg image", shown); wh_reply(c, "404 Not Found"); return; }
+  if (!type) { wh_flog("assets", "refused /%s: not a .png/.jpg image", shown); wh_reply(c, "404 Not Found"); return 0; }
   *sl = 0;
   char fp[256]; snprintf(fp, sizeof fp, "%s/%s/%s", WH_WIDGETS_DIR, path, sl + 1);
   int fd = open(fp, O_RDONLY | O_NOFOLLOW);
-  if (fd < 0) { wh_flog("assets", "refused /%s: file not found", shown); wh_reply(c, "404 Not Found"); return; }
+  if (fd < 0) { wh_flog("assets", "refused /%s: file not found", shown); wh_reply(c, "404 Not Found"); return 0; }
   struct stat st;
   if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_size <= 0 || st.st_size > WH_ASSET_MAX) {
-    close(fd); wh_flog("assets", "refused /%s: not a regular file or over 1 MB", shown); wh_reply(c, "404 Not Found"); return;
+    close(fd); wh_flog("assets", "refused /%s: not a regular file or over 1 MB", shown); wh_reply(c, "404 Not Found"); return 0;
   }
   char h[200]; int n = snprintf(h, sizeof h,
     "HTTP/1.0 200 OK\r\nContent-Type: %s\r\nContent-Length: %ld\r\nCache-Control: max-age=60\r\nConnection: close\r\n\r\n",
     type, (long)st.st_size);
   klog_printf("[wc] assets: 200 /%s/%s %ldB\n", path, sl + 1, (long)st.st_size);
-  if (wh_send_all(c, h, (size_t)n) < 0) { close(fd); return; }
+  if (wh_send_all(c, h, (size_t)n) < 0) { close(fd); return 0; }
   char buf[8192]; ssize_t r;
   while ((r = read(fd, buf, sizeof buf)) > 0) { if (wh_send_all(c, buf, (size_t)r) < 0) break; }
   close(fd);
+  return 0;
 }
 unsigned wh_gen_read(void){
   char b[32] = {0}; int fd = open(WH_GEN_FILE, O_RDONLY | O_NOFOLLOW);
@@ -845,7 +954,7 @@ int wh_asset_open(unsigned* gen, const char** why){
   *gen = my;
   int bound = 0;
   for (int t = 0; t < 30 && !bound; t++) {   /* ~6 s for it to notice (it polls 1/s) */
-    if (!bind(s, (struct sockaddr*)&a, sizeof a) && !listen(s, 8)) bound = 1;
+    if (!bind(s, (struct sockaddr*)&a, sizeof a) && !listen(s, 64)) bound = 1;
     else usleep(200000);
   }
   if (!bound) {
@@ -856,14 +965,7 @@ int wh_asset_open(unsigned* gen, const char** why){
   return s;
 }
 #define WH_CRASH_WINDOW_S 60
-/* 1 if wh_kill.elf marked a deliberate ShellUI restart in the last 30 s (the
- * mark is consumed). */
-static int wh_kill_recent(time_t now){
-  struct stat st;
-  if (stat(WH_KILL_MARK, &st)) return 0;
-  unlink(WH_KILL_MARK);
-  return now - st.st_mtime >= 0 && now - st.st_mtime < 30;
-}
+static void wh_coord_notify(const char* msg){ notify("%s", msg); }
 void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int auto_reload){
   signal(SIGPIPE, SIG_IGN);
   fflush(stdout); fflush(stderr);
@@ -883,7 +985,8 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int au
   /* Crash-loop guard: a ShellUI restart soon after our install may be ours, and a
    * second ShellUI crash soon after the first reboots the console. So after such a
    * restart, stop touching ShellUI (no reinstall, no in-place refresh) until the
-   * payload is sent again. Restarts made by wh_kill.elf (whctl) do not count. */
+   * payload is sent again. Restarts made through the shared coordinator (ours, whctl's
+   * or another payload's) do not count. */
   time_t installed_at = time(0);
   int paused = 0;
   for (;;) {
@@ -949,8 +1052,8 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int au
     pid_t np = find_pid("SceShellUI");
     if (np > 0 && np != shell) {             /* ShellUI respawned: our hook is gone with it */
       time_t now = time(0);
-      int deliberate = wh_kill_recent(now);
-      wh_flog("installer", "SceShellUI pid %d -> %d%s", (int)shell, (int)np, deliberate ? " (restarted by wh_kill)" : "");
+      int deliberate = shellui_coord_was_intentional(shell);
+      wh_flog("installer", "SceShellUI pid %d -> %d%s", (int)shell, (int)np, deliberate ? " (deliberate restart)" : "");
       shell = np;
       wh_cave_addr = 0;                      /* that cave died with the old ShellUI */
       applied = candidate = wh_prelude_sig; candidate_since = 0; attempts = 0;
@@ -968,6 +1071,10 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int au
       else { wh_flog("installer", "reinstall into pid %d failed rc=%d", (int)np, rr); notify("WHBridge: ShellUI restarted, reinstall failed (rc=%d)", rr); }
       continue;
     }
+    /* Restarts requested by us or by other payloads: one toast, then one kill. Never
+     * called while holding attach.lock (the installer releases it before returning). */
+    int ct = shellui_coord_tick(shell, wh_coord_notify);
+    if (ct == 2) wh_flog("installer", "SceShellUI pid %d restarted on request", (int)shell);
     if (pr <= 0) continue;
     struct sockaddr_in peer; socklen_t plen = sizeof peer;
     memset(&peer, 0, sizeof peer);
@@ -976,7 +1083,6 @@ void wh_asset_loop(int s, unsigned my, pid_t shell, struct wh_bridge* br, int au
     int is_local = (peer.sin_addr.s_addr == htonl(INADDR_LOOPBACK));
     setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
     setsockopt(c, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof tv);
-    wh_asset_conn(c, is_local);
-    close(c);
+    if (!wh_asset_conn(c, is_local)) close(c);
   }
 }

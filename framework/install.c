@@ -17,6 +17,7 @@
 #include "hookpoint.h"
 #include "prelude.h"
 #include "remote.h"
+#include "coord.h"
 #include "server.h"
 #include "util.h"
 #include "wh_detour.h"
@@ -230,7 +231,15 @@ int wh_install_once(pid_t pid, const struct wh_bridge* br, int* reload_out, unsi
   int rc;
   /* Checked under the lock: a newer payload may have claimed while we waited. */
   if (my && wh_gen_read() > my) { LOG("install skipped: a newer payload took over\n"); rc = WH_RC_SUPERSEDED; }
-  else rc = install_locked(pid, br, reload_out);
+  else {
+    /* Take turns with other payloads that attach to ShellUI, and keep a coordinated
+     * restart from killing it mid-patch. Not taken in 5 s: attach anyway (the
+     * caller's retry on attach failure still covers uncooperative tools). */
+    int afd = shellui_coord_attach_lock(5000);
+    if (afd < 0) LOG("ShellUI attach lock busy for 5 s; attaching anyway\n");
+    rc = install_locked(pid, br, reload_out);
+    shellui_coord_attach_unlock(afd);
+  }
   if (lk >= 0) close(lk);
   return rc;
 }

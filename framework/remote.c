@@ -1,5 +1,7 @@
 /* Access to another process (SceShellUI): find it, ptrace it, read/write its
  * memory and map new memory inside it. */
+#include <fcntl.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -33,6 +35,17 @@ pid_t find_pid(const char *comm) {
     p += ss;
   }
   free(buf); return found;
+}
+int shellui_kill(pid_t pid) {
+  uint8_t pc[16]; memset(pc, 0xff, sizeof pc);
+  pid_t me = getpid(); uint8_t caps[16]; uint64_t authid; int ret;
+  if (!(authid = kernel_get_ucred_authid(me))) return -1;
+  if (kernel_get_ucred_caps(me, caps)) return -1;
+  if (kernel_set_ucred_authid(me, 0x4800000000010003l)) return -1;
+  if (kernel_set_ucred_caps(me, pc)) return -1;
+  ret = kill(pid, SIGKILL);
+  kernel_set_ucred_authid(me, authid); kernel_set_ucred_caps(me, caps);
+  return ret;
 }
 int sys_ptrace(int req, pid_t pid, caddr_t addr, int data) {
   uint8_t pc[16]; memset(pc, 0xff, sizeof pc);

@@ -1,7 +1,8 @@
 # Build output (ELFs, delta, minified loader, widget zips, manifest)
 out/
 
-# Tool dependencies
+# Tool dependencies (SQLite: downloaded by framework/build.sh)
+third_party/
 tools/node_modules/
 
 # Python bytecode

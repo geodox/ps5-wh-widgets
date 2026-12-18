@@ -14,7 +14,6 @@
 
 /* wh_kill.elf touches this just before it SIGKILLs SceShellUI, so the resident
  * payload's crash-loop guard can tell a deliberate restart from a crash. */
-#define WH_KILL_MARK WH_WIDGETS_DIR "/.kill"
 
 /* ---- log file: /data/wh-widgets/wh.log (rotates to wh.log.1 at 256 KB) ---- */
 #define WH_LOG_FILE  "/data/wh-widgets/wh.log"

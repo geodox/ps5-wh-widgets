@@ -1,6 +1,6 @@
 # Publishing a Widget Repository (`widgets.json`)
 
-The built-in **Widget Store** (`http://<ps5-ip>:8098/` or **Welcome Hub Settings → Widget Store**) loads widget catalogs from `widgets.json` URLs. Anyone can publish a custom widget repository — on GitHub or any CORS-enabled web server — and users can add its `widgets.json` URL in the Store's **Sources** panel.
+The built-in **Widget Store** (`http://<ps5-ip>:8098/` or the **Widget Store** button in the Welcome Hub's button row) loads widget catalogs from `widgets.json` URLs. Anyone can publish a custom widget repository — on GitHub or any CORS-enabled web server — and users can add its `widgets.json` URL in the Store's **Sources** panel.
 
 ## Minimal `widgets.json`
 
@@ -90,7 +90,7 @@ python tools/build-widgets-catalog.py --branch main --out widgets.json
 ## Adding a custom source in the Store
 
 1. Open the Widget Store:
-   - On the PS5: **Welcome Hub Settings → Widget Store** (or `http://127.0.0.1:8098/__store` in BrowserPS5)
+   - On the PS5: the **Widget Store** button in the Welcome Hub's button row (or `http://127.0.0.1:8098/__store` in BrowserPS5)
    - From a phone, tablet, or PC on the same LAN: `http://<ps5-ip>:8098/`
 2. Click **Sources**.
 3. Paste the raw URL to your `widgets.json` (for example `https://raw.githubusercontent.com/<user>/<repo>/main/widgets.json`) and click **Add Source**.

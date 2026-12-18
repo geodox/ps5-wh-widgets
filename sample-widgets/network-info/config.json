@@ -1,7 +1,7 @@
 {
   "id": "network-info",
   "title": "Network Info",
-  "description": "Local IP, Wi-Fi signal, band, channel and link status — completely offline.",
+  "description": "Local IP, Wi-Fi signal, band, channel and link status, and whether your DNS blocks Sony's firmware update servers.",
   "iconId": "wifi",
   "size": 1,
   "settings": [
@@ -20,6 +20,16 @@
     {
       "id": "showSsid",
       "title": "Wi-Fi network name (SSID)",
+      "type": "choice",
+      "options": [
+        { "value": "on", "label": "Show" },
+        { "value": "off", "label": "Hide" }
+      ],
+      "default": "on"
+    },
+    {
+      "id": "showUpdates",
+      "title": "Update servers blocked (DNS)",
       "type": "choice",
       "options": [
         { "value": "on", "label": "Show" },

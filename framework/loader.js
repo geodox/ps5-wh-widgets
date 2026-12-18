@@ -876,23 +876,12 @@
     sources = (sources || []).filter(function (x) {
       return !!x;
     });
+    // The next source is tried only on the image's own onError. Never on a timer:
+    // unmounting an Image while its request is still loading can crash ShellUI
+    // (CE-108262-9).
     var sourceState = React.useState(0),
       sourceIndex = sourceState[0],
-      setSourceIndex = sourceState[1],
-      loadedRef = React.useRef(false);
-    React.useEffect(
-      function () {
-        loadedRef.current = false;
-        if (!sources.length || sourceIndex >= sources.length) return;
-        var timer = root.setTimeout(function () {
-          if (!loadedRef.current) setSourceIndex(sourceIndex + 1);
-        }, 4000);
-        return function () {
-          root.clearTimeout(timer);
-        };
-      },
-      [sourceIndex, sources.length]
-    );
+      setSourceIndex = sourceState[1];
     var StockHeader = wh.__hubHeader;
     if (StockHeader && !props.icon && !sources.length) {
       var header = createElement(
@@ -919,9 +908,6 @@
         key: 'i' + sourceIndex,
         source: typeof source === 'string' ? { uri: source } : source,
         style: iconStyle,
-        onLoad: function () {
-          loadedRef.current = true;
-        },
         onError: function () {
           setSourceIndex(sourceIndex + 1);
         },
@@ -969,31 +955,13 @@
   var StockIconPS = wh.IconPS;
   wh.__IconPSOrig = StockIconPS;
   // A PNG glyph served by the asset server, tinted like a stock icon; falls back
-  // to a stock IconPS id when it fails or takes longer than 4 s.
+  // to a stock IconPS id when it fails. Only on its own onError, never on a timer:
+  // unmounting an Image while its request is still loading can crash ShellUI
+  // (CE-108262-9).
   wh.GlyphImage = function (props) {
     var failedState = React.useState(0),
       failed = failedState[0],
-      setFailed = failedState[1],
-      loadedRef = React.useRef(false);
-    React.useEffect(
-      function () {
-        var timer = root.setTimeout(function () {
-          if (!loadedRef.current) {
-            logLine(
-              'glyph image did not load within 4s: ' +
-                props.uri +
-                ' -> stock ' +
-                (props.fallback || 'app_welcome')
-            );
-            setFailed(1);
-          }
-        }, 4000);
-        return function () {
-          root.clearTimeout(timer);
-        };
-      },
-      [props.uri]
-    );
+      setFailed = failedState[1];
     if (failed || !Image)
       return StockIconPS
         ? createElement(StockIconPS, {
@@ -1005,9 +973,6 @@
       source: { uri: props.uri },
       resizeMode: 'contain',
       style: [props.style, { width: props.size, height: props.size, tintColor: props.color }],
-      onLoad: function () {
-        loadedRef.current = true;
-      },
       onError: function (e) {
         logLine(
           'glyph image failed: ' +
@@ -2817,11 +2782,13 @@
   // than 1.5 s; `whctl reload` deletes it before its kill). A ShellUI that starts with
   // open: 1 (the last one died with the panel open) skips the swap once, so a crash
   // cannot repeat right away (a second ShellUI crash soon after reboots the console).
-  // Settings (Welcome Hub Settings > Control Center, hub setting `cc`): 'widgets'
-  // (default) or 'stock' is the view each open starts with. The panel mirrors the
+  // Settings (Welcome Hub Settings > Control Center, hub setting `cc`): 'off'
+  // (default: the strand is never swapped, the Control Center stays stock), or
+  // 'widgets' / 'stock', the view each open starts with. The panel mirrors the
   // hub's placed custom widgets (hub setting ccWidgets, see __publishCcLayout). Both
   // are re-read from the payload every 3 s while the Control Center is closed (a
-  // localhost GET), so a change made in the hub applies on the next open.
+  // localhost GET), so a change made in the hub applies on the next open; turning
+  // it on swaps the strand then.
   // The strand module is found by its export (ActionCarouselContainer), not by id.
   // The root scene re-renders the strand on the next Control Center open, which
   // mounts CcStrand (and a fresh stock strand inside it) once.
@@ -2867,7 +2834,8 @@
       } catch (e) {}
     }
     function ccDefault() {
-      return wh.__hubSettings.cc === 'stock' ? 'stock' : 'widgets';
+      var cc = wh.__hubSettings.cc;
+      return cc === 'stock' || cc === 'widgets' ? cc : 'off';
     }
     // Re-read the hub settings from the payload, then run done (also on failure).
     function ccRefresh(done) {
@@ -3194,7 +3162,8 @@
             }
             if ((e.keyType !== 'L2' && e.keyType !== 'R2') || e.keyEventType === 'Repeat') return;
             // An entered tile owns its keys; switching would unmount it under the user.
-            if (forcedRef.current || root.__wh_lock) return;
+            // Turned off in the hub: the stock cards only, L2 / R2 stay stock.
+            if (forcedRef.current || root.__wh_lock || ccDefault() === 'off') return;
             ccMode = ccMode === 'widgets' ? 'stock' : 'widgets';
             setMode(ccMode);
             ccMark(ccMode === 'widgets' ? 1 : 0);
@@ -3258,6 +3227,11 @@
           return;
         }
         ccMode = ccDefault();
+        if (ccMode === 'off') {
+          ccLog('panel off (Welcome Hub Settings > Control Center)');
+          ccWaitOn();
+          return;
+        }
         swap();
       }
       ccRefresh(go);
@@ -3288,6 +3262,22 @@
       ccWatch();
       ccErrHook();
       ccBackGuard();
+    }
+    // Off: no swap and no crash-guard writes, only the settings poll while closed;
+    // the strand is swapped once the setting turns it on (shown on the next open).
+    function ccWaitOn() {
+      var timer = null;
+      try {
+        timer = root.setInterval(function () {
+          if (ccVisible()) return;
+          ccRefresh(function () {
+            if (swapped || ccVisible() || ccDefault() === 'off') return;
+            root.clearInterval(timer);
+            ccMode = ccDefault();
+            swap();
+          });
+        }, 3000);
+      } catch (e) {}
     }
     // Once the strand is found (this is the Control Center runtime).
     function ccInit() {
@@ -3424,19 +3414,23 @@
   // Welcome Hub Settings > Control Center: the view the PS button's Control Center
   // starts with (see the Control Center section).
   function ControlCenterRow() {
-    var state = React.useState(wh.__hubSettings.cc === 'stock' ? 'stock' : 'widgets'),
+    var cc = wh.__hubSettings.cc,
+      state = React.useState(cc === 'stock' || cc === 'widgets' ? cc : 'off'),
       mode = state[0],
       setMode = state[1];
     return createElement(wh.MenuListItemPS.Dropdown, {
       label: 'Control Center',
       description:
-        mode === 'stock'
-          ? 'Starts with the stock cards; L2 / R2 shows your placed custom widgets.'
-          : 'Starts with your placed custom widgets; L2 / R2 shows the stock cards.',
+        mode === 'off'
+          ? 'Off: the PS button menu stays stock.'
+          : mode === 'stock'
+            ? 'Starts with the stock cards; L2 / R2 shows your placed custom widgets.'
+            : 'Starts with your placed custom widgets; L2 / R2 shows the stock cards.',
       value: mode,
       items: hubPickerItems([
-        ['Widgets', 'widgets'],
+        ['Off', 'off'],
         ['Cards', 'stock'],
+        ['Widgets', 'widgets'],
       ]),
       onValueChange: function (value) {
         setMode(value);
@@ -3464,15 +3458,80 @@
       return null;
     },
   };
-  function WidgetStoreRow() {
-    return createElement(wh.MenuListItemPS.Button, {
-      label: 'Widget Store',
-      description: 'Browse, install, update and remove custom widgets.',
-      onPress: function () {
-        wh.launch('http://127.0.0.1:8098/__store');
-      },
-    });
+  // --- Widget Store button in the customize row -------------------------------------
+  // The row under the tiles (Edit Widgets, Change Preset, Change Background, Settings)
+  // renders hubSdk.UtilityContainer with children [tutorial, Fragment(items)], each
+  // item carrying its position as `index` (1..4). hubSdk exposes UtilityContainer as a
+  // configurable getter that the row reads on every render, so it is redefined to
+  // add one more item of the row's own item component after the last one.
+  function openStore() {
+    wh.launch('http://127.0.0.1:8098/__store');
   }
+  function withStoreButton(props) {
+    var kids = props && props.children;
+    if (!root.Array.isArray(kids)) return props;
+    for (var i = 0; i < kids.length; i++) {
+      var group = kids[i],
+        items = group && group.type === React.Fragment && group.props && group.props.children;
+      if (!root.Array.isArray(items)) continue;
+      var first = items[0],
+        last = null;
+      for (var j = 0; j < items.length; j++)
+        if (items[j] && items[j].props && typeof items[j].props.index === 'number') last = items[j];
+      if (!last || !first || !first.props || first.props.index !== 1) return props;
+      var store = createElement(last.type, {
+        key: 'whStore',
+        iconId: 'download',
+        title: 'Widget Store',
+        onPress: openStore,
+        onFocus: last.props.onFocus,
+        onBlur: last.props.onBlur,
+        index: last.props.index + 1,
+      });
+      var nextKids = kids.slice();
+      nextKids[i] = React.cloneElement(group, { children: items.concat([store]) });
+      var out = {};
+      for (var key in props) if (key !== 'children') out[key] = props[key];
+      out.children = nextKids;
+      return out;
+    }
+    return props;
+  }
+  wh.__storeButton = function () {
+    var hubRequire = root.__whRequire,
+      id = (root.__wh_hubmods || {}).hubSdk;
+    if (typeof hubRequire !== 'function' || !id) {
+      logLine('Widget Store button unavailable on this firmware', 0, 1);
+      return;
+    }
+    try {
+      var sdk = hubRequire(id),
+        desc = sdk && root.Object.getOwnPropertyDescriptor(sdk, 'UtilityContainer');
+      if (!desc || !desc.configurable) throw new Error('UtilityContainer is not replaceable');
+      var Stock = desc.get ? desc.get.call(sdk) : desc.value;
+      if (!Stock) throw new Error('UtilityContainer not found');
+      if (Stock.__wh) return;
+      var Wrapped = React.forwardRef(function (props, ref) {
+        var next = withStoreButton(props);
+        if (ref) {
+          next = next === props ? root.Object.assign({}, props) : next;
+          next.ref = ref;
+        }
+        return createElement(Stock, next);
+      });
+      Wrapped.__wh = 1;
+      root.Object.defineProperty(sdk, 'UtilityContainer', {
+        configurable: true,
+        enumerable: true,
+        get: function () {
+          return Wrapped;
+        },
+      });
+      logLine('Widget Store button added to the customize row');
+    } catch (e) {
+      logLine('Widget Store button not added: ' + errorText(e), 0, 1);
+    }
+  };
   function ReloadHubRow() {
     var state = React.useState(false),
       busy = state[0],
@@ -3520,7 +3579,6 @@
     }
     var customRows = function () {
       return [
-        createElement(WidgetStoreRow, { key: 'whStore' }),
         createElement(ReloadHubRow, { key: 'whReload' }),
         createElement(ControlCenterRow, { key: 'whCc' }),
         createElement(TelemetryRow, { key: 'whTelemetry' }),
@@ -3738,13 +3796,9 @@
             })
           );
         }
-        // The stock list's root is height '100%' of its parent (the edit row), and it
-        // scrolls inside that height. The wrapper takes the parent's full height for
-        // it; without that the list grows to all its rows, never scrolls, and is
-        // centered, so its first and last rows run off the screen.
         return createElement(
           View,
-          { style: [props.style, { height: '100%' }] },
+          { style: props.style },
           createElement(
             View,
             {
@@ -3777,7 +3831,10 @@
               key: listKey,
               map: listMap,
               config: parts.config,
-              style: undefined,
+              // The list's own root has marginTop -128 (it starts above the row). With
+              // flex 1 that margin also makes it 128 taller than the stock list, so its
+              // last row scrolled into view below the screen; marginBottom evens it out.
+              style: { flex: 1, marginBottom: 128 },
             })
           )
         );
@@ -4515,6 +4572,7 @@
             wh.__hsr = 1;
             root.setTimeout(function () {
               wh.__hubSettingsRows();
+              wh.__storeButton();
               wh.__editLists();
               wh.__customBackgrounds();
             }, 0);

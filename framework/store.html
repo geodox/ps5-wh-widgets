@@ -1,200 +1,160 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Welcome Hub Widget Store</title>
+<meta name="color-scheme" content="dark light">
+<title>Widget Store</title>
 <style>
-  :root {
-    --bg: #0b0e14;
-    --panel: #141923;
-    --card: #1a2130;
-    --card-hover: #222b3e;
-    --border: rgba(255,255,255,0.10);
-    --text: #f0f4f8;
-    --muted: #9aa7bd;
-    --accent: #3b82f6;
-    --accent-hi: #60a5fa;
-    --ok: #22c55e;
-    --warn: #f59e0b;
-    --danger: #ef4444;
-  }
-  * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    background: radial-gradient(circle at top right, #162238 0%, var(--bg) 55%);
-    color: var(--text);
-    min-height: 100vh;
-    padding: 28px 36px 48px;
-  }
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 16px;
-    padding-bottom: 18px;
-    border-bottom: 1px solid var(--border);
-  }
-  .brand h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -0.01em; }
-  .brand p { margin: 4px 0 0; color: var(--muted); font-size: 14px; }
-  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
-  button, .pill {
-    font: inherit;
-    color: var(--text);
-    background: var(--card);
-    border: 2px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 16px;
-    cursor: pointer;
-    transition: background .15s, border-color .15s, transform .1s;
-  }
-  button:hover, button:focus-visible, .pill:hover, .pill:focus-visible {
-    background: var(--card-hover);
-    border-color: #fff;
-    outline: none;
-  }
-  button.primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
-  button.primary:hover, button.primary:focus-visible { background: var(--accent-hi); border-color: #fff; }
-  button.danger { background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.45); color: #fecaca; }
-  button.danger:hover, button.danger:focus-visible { background: rgba(239,68,68,0.35); border-color: #fff; }
-  button:disabled { opacity: 0.45; cursor: default; }
-  .toolbar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px;
-    align-items: center;
-    margin: 20px 0 18px;
-  }
-  .toolbar input {
-    flex: 1;
-    min-width: 220px;
-    padding: 11px 14px;
-    border-radius: 10px;
-    border: 2px solid var(--border);
-    background: var(--panel);
-    color: var(--text);
-    font-size: 15px;
-  }
-  .toolbar input:focus { border-color: var(--accent-hi); outline: none; }
-  .pills { display: flex; gap: 8px; flex-wrap: wrap; }
-  .pill { padding: 8px 14px; font-size: 14px; border-radius: 999px; }
-  .pill.active { background: var(--accent); border-color: var(--accent-hi); font-weight: 600; }
-  .banner {
-    display: none;
-    margin: 0 0 18px;
-    padding: 12px 16px;
-    border-radius: 10px;
-    background: rgba(59,130,246,0.15);
-    border: 1px solid rgba(96,165,250,0.4);
-    font-size: 14px;
-  }
-  .banner.show { display: block; }
-  .banner.err { background: rgba(239,68,68,0.15); border-color: rgba(239,68,68,0.45); color: #fecaca; }
-  .banner.ok { background: rgba(34,197,94,0.15); border-color: rgba(34,197,94,0.45); color: #bbf7d0; }
-  .sources-panel {
-    display: none;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    margin-bottom: 20px;
-  }
-  .sources-panel.open { display: block; }
-  .sources-panel h2 { margin: 0 0 10px; font-size: 18px; }
-  .src-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 8px 12px;
-    border-radius: 8px;
-    background: var(--card);
-    margin-bottom: 8px;
-    font-size: 13px;
-    word-break: break-all;
-  }
-  .src-add { display: flex; gap: 10px; margin-top: 12px; }
-  .src-add input {
-    flex: 1;
-    padding: 10px 12px;
-    border-radius: 10px;
-    border: 2px solid var(--border);
-    background: var(--bg);
-    color: var(--text);
-    font-size: 14px;
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
-    gap: 16px;
-  }
-  .card {
-    background: var(--card);
-    border: 2px solid var(--border);
-    border-radius: 14px;
-    padding: 18px;
-    display: flex;
-    flex-direction: column;
-    justify-content: space-between;
-    gap: 12px;
-  }
-  .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
-  .card h3 { margin: 0; font-size: 19px; }
-  .meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-  .desc { margin: 0; font-size: 14px; color: #d5deeb; line-height: 1.45; }
-  .badges { display: flex; gap: 6px; flex-wrap: wrap; }
-  .badge {
-    font-size: 11px;
-    font-weight: 600;
-    padding: 3px 8px;
-    border-radius: 999px;
-    background: rgba(255,255,255,0.08);
-    color: var(--muted);
-  }
-  .badge.inst { background: rgba(34,197,94,0.18); color: #86efac; }
-  .badge.upd { background: rgba(245,158,11,0.22); color: #fde68a; }
-  .card-foot { display: flex; gap: 8px; justify-content: flex-end; }
-  .empty { text-align: center; padding: 48px 16px; color: var(--muted); font-size: 16px; }
+:root{
+  --bg:#101215;--surface:#191c21;--raised:#22262c;--line:#2d3138;--text:#f2f4f7;--muted:#a2a8b3;--faint:#6c727e;
+  --accent:#3d7bfd;--accent-hi:#5b8ffd;--accent-soft:rgba(61,123,253,.14);--on-accent:#fff;
+  --ok:#22a55b;--ok-soft:rgba(34,165,91,.16);--warn:#f0b232;--warn-soft:rgba(240,178,50,.16);--bad:#ef4444;--bad-soft:rgba(239,68,68,.14);
+  --shadow:0 1px 0 rgba(255,255,255,.03) inset,0 10px 30px rgba(0,0,0,.35);
+}
+@media (prefers-color-scheme:light){:root{
+  --bg:#eef0f3;--surface:#fff;--raised:#f4f5f7;--line:#e1e3e8;--text:#16181c;--muted:#5b606a;--faint:#8a8f98;
+  --shadow:0 1px 2px rgba(16,18,24,.06),0 8px 24px rgba(16,18,24,.06);
+}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:980px;margin:0 auto;padding:20px 16px 40px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:4px 2px 18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;letter-spacing:-.01em}
+.mark{width:32px;height:32px;border-radius:9px;background:var(--accent);display:flex;align-items:center;justify-content:center;color:#fff}
+.chip{display:flex;align-items:center;gap:8px;min-width:0;padding:6px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--line);font-size:13px;color:var(--muted);white-space:nowrap}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--faint);flex:none}
+.chip.on .dot{background:var(--ok)}.chip.off .dot{background:var(--bad)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:14px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 14px;font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.stats{display:flex;gap:8px;flex:1;min-width:260px}
+.stat{flex:1;background:var(--raised);border-radius:10px;padding:9px 12px}
+.stat b{display:block;font-size:20px;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.stat small{color:var(--faint);font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+.stat.upd b{color:var(--warn)}
+.reload{display:flex;flex-direction:column;align-items:stretch;gap:6px;min-width:220px}
+.reload .note{font-size:12px;color:var(--muted);text-align:center}
+.reload.pending .note{color:var(--warn)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;font-size:14px;cursor:pointer;color:var(--text);transition:background .15s,opacity .15s,transform .05s;white-space:nowrap}
+.btn:active{transform:translateY(1px)}
+.btn:disabled{opacity:.4;cursor:default;transform:none}
+.btn-primary{background:var(--accent);color:var(--on-accent)}.btn-primary:hover:not(:disabled){background:var(--accent-hi)}
+.btn-quiet{background:var(--raised);border-color:var(--line)}.btn-quiet:hover:not(:disabled){border-color:var(--faint)}
+.btn-danger{background:var(--bad-soft);border-color:rgba(239,68,68,.4);color:var(--bad)}.btn-danger:hover:not(:disabled){background:rgba(239,68,68,.24)}
+.btn-lg{padding:13px 18px;font-size:15px}
+button:focus-visible,input:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.alert{display:none;margin-bottom:14px;padding:11px 14px;border-radius:10px;font-size:14px;border:1px solid var(--line);background:var(--surface)}
+.alert.show{display:block}
+.alert.err{background:var(--bad-soft);border-color:rgba(239,68,68,.45)}
+.alert.ok{background:var(--ok-soft);border-color:rgba(34,165,91,.45)}
+.alert.busy{background:var(--accent-soft);border-color:rgba(61,123,253,.45)}
+.tools{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
+.search{flex:1;min-width:220px;position:relative}
+.search svg{position:absolute;left:13px;top:50%;margin-top:-8px;color:var(--faint);pointer-events:none}
+input[type=search],input[type=url]{width:100%;background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit;font-size:14px;-webkit-appearance:none;appearance:none}
+input[type=search]{padding-left:38px}
+.filters{display:flex;gap:6px;flex-wrap:wrap}
+.filter{background:var(--surface);border:1px solid var(--line);color:var(--muted);border-radius:99px;padding:7px 13px;font:inherit;font-size:13px;font-weight:600;cursor:pointer}
+.filter:hover{color:var(--text)}
+.filter[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--text)}
+.filter i{font-style:normal;color:var(--faint);margin-left:4px;font-variant-numeric:tabular-nums}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:14px;margin-bottom:14px}
+.w{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px;box-shadow:var(--shadow)}
+.w.has-upd{border-color:rgba(240,178,50,.55)}
+.w-head{display:flex;gap:12px;align-items:flex-start}
+.tile{width:44px;height:44px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:19px;color:#fff}
+.w-title{min-width:0;flex:1}
+.w-title b{display:block;font-size:16px;letter-spacing:-.01em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w-title small{display:block;color:var(--faint);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.w p{margin:0;color:var(--muted);font-size:14px;flex:1}
+.tags{display:flex;gap:6px;flex-wrap:wrap}
+.tag{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;padding:3px 8px;border-radius:6px;background:var(--raised);color:var(--faint)}
+.tag.inst{background:var(--ok-soft);color:var(--ok)}
+.tag.upd{background:var(--warn-soft);color:var(--warn)}
+.w-foot{display:flex;gap:8px}
+.w-foot .btn{flex:1}
+.empty{grid-column:1/-1;text-align:center;padding:40px 20px;color:var(--muted)}
+details summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details summary::-webkit-details-marker{display:none}
+details summary h2{margin:0}
+details summary:after{content:"\25B8";color:var(--faint)}
+details[open] summary:after{content:"\25BE"}
+.src{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;background:var(--raised);margin-top:8px;font-size:13px}
+.src span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+.src span b{color:var(--text);font-weight:600}
+.src .tag{flex:none}
+.src-add{display:flex;gap:10px;margin-top:12px}
+.src-add input{flex:1;min-width:0}
+.hint{font-size:13px;color:var(--faint);margin-top:10px}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:22px 2px 0;font-size:12px;color:var(--faint)}
+.links{display:flex;gap:16px}
+.link{color:var(--muted);text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
+.link:hover{color:var(--text)}
+.link.danger:hover{color:var(--bad)}
+@media (max-width:560px){.reload{min-width:0;width:100%}.stats{min-width:0}}
 </style>
 </head>
 <body>
-<header>
-  <div class="brand">
-    <h1>Welcome Hub Widget Store</h1>
-    <p id="subtitle">Loading console state...</p>
-  </div>
-  <div class="actions">
-    <button id="btnRefresh">Refresh</button>
-    <button id="btnSources">Sources</button>
-    <button id="btnLog" title="wh.log, for bug reports">Download log</button>
-    <button id="btnReload" class="primary">Reload Welcome Hub</button>
-  </div>
-</header>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><path d="M17 13.5v7M13.5 17h7"/></svg></div>
+      Widget Store
+    </div>
+    <div class="chip" id="chip"><span class="dot"></span><span id="chipText">Connecting…</span></div>
+  </header>
 
-<div id="banner" class="banner"></div>
+  <div class="alert" id="alert" role="status"></div>
 
-<section id="sourcesPanel" class="sources-panel">
-  <h2>Widget Sources (widgets.json)</h2>
-  <div id="sourcesList"></div>
-  <div class="src-add">
-    <input id="srcInput" type="url" placeholder="https://raw.githubusercontent.com/.../widgets.json">
-    <button id="btnAddSrc" class="primary">Add Source</button>
+  <section class="card">
+    <div class="top">
+      <div class="stats">
+        <div class="stat"><b id="nInst">–</b><small>Installed</small></div>
+        <div class="stat upd"><b id="nUpd">–</b><small>Updates</small></div>
+        <div class="stat"><b id="nAll">–</b><small>Available</small></div>
+      </div>
+      <div class="reload" id="reloadBox">
+        <button class="btn btn-primary btn-lg" id="btnReload">Reload Welcome Hub</button>
+        <div class="note" id="reloadNote">Applies installed and removed widgets</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="tools">
+    <label class="search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="search" type="search" placeholder="Search widgets" aria-label="Search widgets"></label>
+    <div class="filters" id="filters"></div>
   </div>
-</section>
 
-<div class="toolbar">
-  <input id="search" type="search" placeholder="Search widgets...">
-  <div id="pills" class="pills"></div>
+  <main class="grid" id="grid"><div class="empty">Loading catalogs…</div></main>
+
+  <section class="card">
+    <details id="sources">
+      <summary><h2>Sources</h2></summary>
+      <div id="srcList"></div>
+      <div class="src-add">
+        <input id="srcInput" type="url" placeholder="https://…/widgets.json" aria-label="Catalog URL">
+        <button class="btn btn-primary" id="btnAddSrc">Add</button>
+      </div>
+      <div class="hint">A source is a <code>widgets.json</code> catalog. Only add sources you trust: widgets run inside the Welcome Hub.</div>
+    </details>
+  </section>
+
+  <footer>
+    <span id="foot">WHBridge</span>
+    <div class="links">
+      <button class="link" id="btnRefresh">Refresh catalogs</button>
+      <a class="link" href="/wh.log" title="wh.log, for bug reports">Download log</a>
+    </div>
+  </footer>
 </div>
-
-<main id="grid" class="grid"></main>
-
 <script>
 (function () {
   var OFFICIAL = 'https://raw.githubusercontent.com/geodox/ps5-wh-widgets/main/widgets.json';
-  var state = { version: '', installed: {}, sources: [], catalog: [], cat: 'All', q: '' };
+  var SIZES = { 0: 'Mini', 1: 'Default', 2: 'Large', 3: 'Full' };
+  var TINTS = ['#3d7bfd', '#22a55b', '#c2410c', '#9333ea', '#0891b2', '#db2777', '#ca8a04', '#4f46e5'];
+  var state = { version: '', installed: {}, sources: [], catalog: [], cat: 'All', q: '', pending: false, busy: false };
 
   function $(id) { return document.getElementById(id); }
   function esc(s) {
@@ -202,16 +162,27 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-  function notify(msg, cls) {
-    var b = $('banner');
-    b.className = 'banner show' + (cls ? ' ' + cls : '');
-    b.textContent = msg;
+  function say(msg, cls) {
+    var a = $('alert');
+    a.className = 'alert' + (msg ? ' show' : '') + (cls ? ' ' + cls : '');
+    a.textContent = msg || '';
   }
-  function sizeName(sz) {
-    return sz === 0 ? 'MINI' : sz === 2 ? 'LARGE' : sz === 3 ? 'FULL' : 'DEFAULT';
+  function tint(s) {
+    var h = 0;
+    for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+    return TINTS[h % TINTS.length];
+  }
+  function hasUpdate(w) {
+    var inst = state.installed[w.id];
+    return !!(inst && !w._localOnly && w.version && inst.version && inst.version !== w.version);
+  }
+  function setPending(on) {
+    state.pending = on;
+    $('reloadBox').className = 'reload' + (on ? ' pending' : '');
+    $('reloadNote').textContent = on ? 'Changes are waiting: reload to see them' : 'Applies installed and removed widgets';
   }
 
-  // Minimal ZIP extractor (stored + deflate-raw via DecompressionStream) for .zip sources
+  // Minimal ZIP reader (stored + deflate-raw via DecompressionStream) for .zip catalog entries.
   async function extractZip(buf) {
     var view = new DataView(buf), bytes = new Uint8Array(buf);
     var eocd = -1;
@@ -248,8 +219,7 @@
         var ds = new DecompressionStream('deflate-raw');
         var w = ds.writable.getWriter();
         w.write(comp); w.close();
-        var ab = await new Response(ds.readable).arrayBuffer();
-        out[fname] = new Uint8Array(ab);
+        out[fname] = new Uint8Array(await new Response(ds.readable).arrayBuffer());
       } else {
         throw new Error('Unsupported ZIP compression method ' + method);
       }
@@ -258,84 +228,84 @@
   }
 
   async function uploadFile(id, name, body) {
-    var r = await fetch('/__store/file?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name), {
-      method: 'POST',
-      body: body
-    });
+    var r = await fetch('/__store/file?id=' + encodeURIComponent(id) + '&name=' + encodeURIComponent(name), { method: 'POST', body: body });
     if (!r.ok) {
       var t = await r.text().catch(function () { return ''; });
-      throw new Error('Save ' + name + ' failed (' + r.status + ') ' + t);
+      throw new Error('Saving ' + name + ' failed (' + r.status + ') ' + t);
     }
   }
 
   async function installWidget(w) {
-    notify('Installing ' + w.name + '...', '');
+    if (state.busy) return;
+    state.busy = true; render();
+    say('Installing ' + w.name + '…', 'busy');
     try {
       var files = {};
       if (w.files && typeof w.files === 'object') {
         var names = Object.keys(w.files);
         for (var i = 0; i < names.length; i++) {
-          var fn = names[i];
-          var resp = await fetch(w.files[fn]);
-          if (!resp.ok) throw new Error('Download ' + fn + ' failed (' + resp.status + ')');
-          files[fn] = new Uint8Array(await resp.arrayBuffer());
+          var resp = await fetch(w.files[names[i]]);
+          if (!resp.ok) throw new Error('Download of ' + names[i] + ' failed (' + resp.status + ')');
+          files[names[i]] = new Uint8Array(await resp.arrayBuffer());
         }
       } else if (w.zip || w.url) {
         var zresp = await fetch(w.zip || w.url);
-        if (!zresp.ok) throw new Error('Download ZIP failed (' + zresp.status + ')');
+        if (!zresp.ok) throw new Error('Download of the ZIP failed (' + zresp.status + ')');
         files = await extractZip(await zresp.arrayBuffer());
       } else {
-        throw new Error('Catalog entry has no files or zip URL');
+        throw new Error('the catalog entry has no files or ZIP URL');
       }
-      if (!files['config.json'] || !files['widget.js']) {
-        throw new Error('Widget package missing config.json or widget.js');
-      }
+      if (!files['config.json'] || !files['widget.js']) throw new Error('the package has no config.json or widget.js');
       var fnames = Object.keys(files);
-      for (var j = 0; j < fnames.length; j++) {
-        await uploadFile(w.id, fnames[j], files[fnames[j]]);
-      }
-      var meta = JSON.stringify({ version: w.version || '', source: w._source || '' });
-      await uploadFile(w.id, '.meta.json', new TextEncoder().encode(meta));
+      for (var j = 0; j < fnames.length; j++) await uploadFile(w.id, fnames[j], files[fnames[j]]);
+      await uploadFile(w.id, '.meta.json', new TextEncoder().encode(JSON.stringify({ version: w.version || '', source: w._source || '' })));
       await loadState();
-      render();
-      notify('Installed ' + w.name + '. Click "Reload Welcome Hub" when you are done.', 'ok');
+      setPending(true);
+      say('Installed ' + w.name + '.', 'ok');
     } catch (e) {
-      notify('Install failed for ' + w.name + ': ' + (e.message || e), 'err');
+      say('Could not install ' + w.name + ': ' + (e.message || e), 'err');
     }
+    state.busy = false; render();
   }
 
   async function uninstallWidget(id, name) {
-    if (!confirm('Uninstall "' + name + '"?')) return;
-    notify('Uninstalling ' + name + '...', '');
+    if (state.busy || !confirm('Remove "' + name + '" from this console?')) return;
+    state.busy = true; render();
+    say('Removing ' + name + '…', 'busy');
     try {
       var r = await fetch('/__store/uninstall?id=' + encodeURIComponent(id), { method: 'POST' });
       if (!r.ok) throw new Error('HTTP ' + r.status);
       await loadState();
-      render();
-      notify('Uninstalled ' + name + '. Click "Reload Welcome Hub" when you are done.', 'ok');
+      setPending(true);
+      say('Removed ' + name + '.', 'ok');
     } catch (e) {
-      notify('Uninstall failed: ' + (e.message || e), 'err');
+      say('Could not remove ' + name + ': ' + (e.message || e), 'err');
     }
+    state.busy = false;
+    await loadCatalogs();
+    render();
   }
 
   async function saveSources(list) {
-    var r = await fetch('/__store/sources', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(list)
-    });
-    if (!r.ok) throw new Error('Failed to save sources (' + r.status + ')');
+    var r = await fetch('/__store/sources', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(list) });
+    if (!r.ok) throw new Error('Saving sources failed (' + r.status + ')');
   }
 
   async function loadState() {
-    var r = await fetch('/__store/state');
-    var d = await r.json();
-    state.version = d.version || '';
-    state.sources = Array.isArray(d.sources) ? d.sources : [];
-    state.installed = {};
-    (d.installed || []).forEach(function (it) { state.installed[it.id] = it; });
-    var count = Object.keys(state.installed).length;
-    $('subtitle').textContent = 'WHBridge ' + state.version + ' · ' + count + ' widget(s) installed';
+    try {
+      var d = await (await fetch('/__store/state')).json();
+      state.version = d.version || '';
+      state.sources = Array.isArray(d.sources) ? d.sources : [];
+      state.installed = {};
+      (d.installed || []).forEach(function (it) { state.installed[it.id] = it; });
+      $('chip').className = 'chip on';
+      $('chipText').textContent = 'WHBridge ' + state.version;
+      $('foot').textContent = 'WHBridge ' + state.version;
+    } catch (e) {
+      $('chip').className = 'chip off';
+      $('chipText').textContent = 'Console unreachable';
+      throw e;
+    }
   }
 
   async function loadCatalogs() {
@@ -346,8 +316,7 @@
         var r = await fetch(urls[i], { cache: 'no-store' });
         if (!r.ok) throw new Error('HTTP ' + r.status);
         var j = await r.json();
-        var list = Array.isArray(j.widgets) ? j.widgets : [];
-        list.forEach(function (w) {
+        (Array.isArray(j.widgets) ? j.widgets : []).forEach(function (w) {
           if (!w || !w.id || seen[w.id]) return;
           seen[w.id] = 1;
           w._source = j.name || urls[i];
@@ -357,32 +326,23 @@
         errs.push(urls[i] + ' (' + (e.message || e) + ')');
       }
     }
-    // Include locally installed widgets that aren't in any remote catalog
+    // Widgets on the console that no catalog lists.
     Object.keys(state.installed).forEach(function (id) {
       if (seen[id]) return;
       var loc = state.installed[id];
-      merged.push({
-        id: id,
-        name: loc.title || id,
-        description: 'Installed locally on console.',
-        version: loc.version || '',
-        author: 'Local',
-        category: 'Local',
-        size: 1,
-        _localOnly: true
-      });
+      merged.push({ id: id, name: loc.title || id, description: 'Installed on this console; not in any source.', version: loc.version || '', author: 'Local', category: 'Local', size: 1, _localOnly: true });
     });
     state.catalog = merged;
-    if (errs.length) notify('Some sources failed to load: ' + errs.join('; '), 'err');
+    if (errs.length) say('Some sources could not be loaded: ' + errs.join('; '), 'err');
   }
 
   function renderSources() {
-    var html = '<div class="src-row"><span><strong>Official:</strong> ' + esc(OFFICIAL) + '</span><span class="badge">Built-in</span></div>';
+    var html = '<div class="src"><span><b>Official</b> ' + esc(OFFICIAL) + '</span><span class="tag">Built-in</span></div>';
     state.sources.forEach(function (u, idx) {
-      html += '<div class="src-row"><span>' + esc(u) + '</span><button class="danger" data-rm-src="' + idx + '">Remove</button></div>';
+      html += '<div class="src"><span>' + esc(u) + '</span><button class="link danger" data-rm-src="' + idx + '">Remove</button></div>';
     });
-    $('sourcesList').innerHTML = html;
-    $('sourcesList').querySelectorAll('[data-rm-src]').forEach(function (btn) {
+    $('srcList').innerHTML = html;
+    $('srcList').querySelectorAll('[data-rm-src]').forEach(function (btn) {
       btn.onclick = async function () {
         var idx = parseInt(btn.getAttribute('data-rm-src'), 10);
         var next = state.sources.filter(function (_, i) { return i !== idx; });
@@ -392,67 +352,75 @@
           renderSources();
           await loadCatalogs();
           render();
-          notify('Source removed.', 'ok');
-        } catch (e) { notify(e.message, 'err'); }
+          say('Source removed.', 'ok');
+        } catch (e) { say(e.message, 'err'); }
       };
     });
   }
 
+  function card(w) {
+    var inst = state.installed[w.id], upd = hasUpdate(w);
+    var tags = '<span class="tag">' + esc(SIZES[w.size] || 'Default') + '</span>';
+    if (w.category) tags += '<span class="tag">' + esc(w.category) + '</span>';
+    if (upd) tags += '<span class="tag upd">Update</span>';
+    else if (inst) tags += '<span class="tag inst">Installed</span>';
+    var dis = state.busy ? ' disabled' : '', btns = '';
+    if (inst) {
+      if (upd) btns += '<button class="btn btn-primary" data-inst="' + esc(w.id) + '"' + dis + '>Update to ' + esc(w.version) + '</button>';
+      else if (!w._localOnly) btns += '<button class="btn btn-quiet" data-inst="' + esc(w.id) + '"' + dis + '>Reinstall</button>';
+      btns += '<button class="btn btn-danger" data-uninst="' + esc(w.id) + '"' + dis + '>Remove</button>';
+    } else {
+      btns += '<button class="btn btn-primary" data-inst="' + esc(w.id) + '"' + dis + '>Install</button>';
+    }
+    var by = esc(w.author || 'Community') + (w.version ? ' · ' + esc(w.version) : '');
+    if (upd) by += ' · you have ' + esc(inst.version);
+    var name = String(w.name || w.id);
+    return '<article class="w' + (upd ? ' has-upd' : '') + '">' +
+      '<div class="w-head"><div class="tile" style="background:' + tint(w.category || name) + '" aria-hidden="true">' + esc(name.charAt(0).toUpperCase()) + '</div>' +
+      '<div class="w-title"><b>' + esc(name) + '</b><small>' + by + '</small></div></div>' +
+      '<p>' + esc(w.description || '') + '</p>' +
+      '<div class="tags">' + tags + '</div>' +
+      '<div class="w-foot">' + btns + '</div>' +
+      '</article>';
+  }
+
   function render() {
-    var cats = ['All', 'Installed'];
+    var nInst = Object.keys(state.installed).length, nUpd = 0;
+    var cats = ['All', 'Installed'], counts = { All: state.catalog.length, Installed: nInst, Updates: 0 };
     state.catalog.forEach(function (w) {
       var c = w.category || 'Widgets';
-      if (cats.indexOf(c) < 0) cats.push(c);
+      if (cats.indexOf(c) < 0) { cats.push(c); counts[c] = 0; }
+      counts[c]++;
+      if (hasUpdate(w)) nUpd++;
     });
-    $('pills').innerHTML = cats.map(function (c) {
-      return '<button class="pill' + (state.cat === c ? ' active' : '') + '" data-cat="' + esc(c) + '">' + esc(c) + '</button>';
+    counts.Updates = nUpd;
+    if (nUpd) cats.splice(2, 0, 'Updates');
+    if (cats.indexOf(state.cat) < 0) state.cat = 'All';
+    $('nInst').textContent = nInst;
+    $('nUpd').textContent = nUpd;
+    $('nAll').textContent = state.catalog.length;
+
+    $('filters').innerHTML = cats.map(function (c) {
+      return '<button class="filter" aria-pressed="' + (state.cat === c) + '" data-cat="' + esc(c) + '">' + esc(c) + '<i>' + (counts[c] || 0) + '</i></button>';
     }).join('');
-    $('pills').querySelectorAll('[data-cat]').forEach(function (b) {
+    $('filters').querySelectorAll('[data-cat]').forEach(function (b) {
       b.onclick = function () { state.cat = b.getAttribute('data-cat'); render(); };
     });
 
     var q = state.q.trim().toLowerCase();
     var items = state.catalog.filter(function (w) {
-      var inst = !!state.installed[w.id];
-      if (state.cat === 'Installed' && !inst) return false;
-      if (state.cat !== 'All' && state.cat !== 'Installed' && (w.category || 'Widgets') !== state.cat) return false;
-      if (q && (w.name + ' ' + w.id + ' ' + w.description + ' ' + (w.author || '')).toLowerCase().indexOf(q) < 0) return false;
+      if (state.cat === 'Installed' && !state.installed[w.id]) return false;
+      if (state.cat === 'Updates' && !hasUpdate(w)) return false;
+      if (['All', 'Installed', 'Updates'].indexOf(state.cat) < 0 && (w.category || 'Widgets') !== state.cat) return false;
+      if (q && (w.name + ' ' + w.id + ' ' + (w.description || '') + ' ' + (w.author || '')).toLowerCase().indexOf(q) < 0) return false;
       return true;
     });
+    // Updates first, then installed, then the rest; catalog order within each.
+    items = items.map(function (w, i) { return { w: w, i: i, k: hasUpdate(w) ? 0 : state.installed[w.id] ? 1 : 2 }; })
+      .sort(function (a, b) { return a.k - b.k || a.i - b.i; })
+      .map(function (x) { return x.w; });
 
-    if (!items.length) {
-      $('grid').innerHTML = '<div class="empty">No matching widgets found.</div>';
-      return;
-    }
-
-    $('grid').innerHTML = items.map(function (w) {
-      var inst = state.installed[w.id];
-      var hasUpdate = inst && w.version && inst.version && inst.version !== w.version;
-      var badges = '<span class="badge">' + esc(sizeName(w.size)) + '</span>';
-      if (w.category) badges += '<span class="badge">' + esc(w.category) + '</span>';
-      if (hasUpdate) badges += '<span class="badge upd">Update ' + esc(w.version) + '</span>';
-      else if (inst) badges += '<span class="badge inst">Installed</span>';
-
-      var btns = '';
-      if (inst) {
-        if (!w._localOnly) {
-          btns += '<button class="primary" data-inst="' + esc(w.id) + '">' + (hasUpdate ? 'Update' : 'Reinstall') + '</button>';
-        }
-        btns += '<button class="danger" data-uninst="' + esc(w.id) + '">Uninstall</button>';
-      } else {
-        btns += '<button class="primary" data-inst="' + esc(w.id) + '">Install</button>';
-      }
-      return '<article class="card">' +
-        '<div>' +
-          '<div class="card-head"><div><h3>' + esc(w.name) + '</h3>' +
-          '<div class="meta">' + esc(w.author || 'Community') + (w.version ? ' · v' + esc(w.version) : '') + '</div></div>' +
-          '<div class="badges">' + badges + '</div></div>' +
-          '<p class="desc" style="margin-top:10px">' + esc(w.description || '') + '</p>' +
-        '</div>' +
-        '<div class="card-foot">' + btns + '</div>' +
-      '</article>';
-    }).join('');
-
+    $('grid').innerHTML = items.length ? items.map(card).join('') : '<div class="empty">No widgets match.</div>';
     $('grid').querySelectorAll('[data-inst]').forEach(function (b) {
       b.onclick = function () {
         var id = b.getAttribute('data-inst');
@@ -470,12 +438,10 @@
   }
 
   $('search').oninput = function (e) { state.q = e.target.value; render(); };
-  $('btnSources').onclick = function () { $('sourcesPanel').classList.toggle('open'); };
-$('btnLog').onclick = function () { location.href = '/wh.log'; };
   $('btnAddSrc').onclick = async function () {
     var url = $('srcInput').value.trim();
-    if (!/^https?:\/\//i.test(url)) { notify('Enter a valid http(s):// widgets.json URL.', 'err'); return; }
-    if (state.sources.indexOf(url) >= 0 || url === OFFICIAL) { notify('Source already added.', ''); return; }
+    if (!/^https?:\/\//i.test(url)) { say('Enter an http(s):// link to a widgets.json file.', 'err'); return; }
+    if (state.sources.indexOf(url) >= 0 || url === OFFICIAL) { say('That source is already added.', ''); return; }
     var next = state.sources.concat([url]);
     try {
       await saveSources(next);
@@ -484,22 +450,27 @@ $('btnLog').onclick = function () { location.href = '/wh.log'; };
       renderSources();
       await loadCatalogs();
       render();
-      notify('Added source.', 'ok');
-    } catch (e) { notify(e.message, 'err'); }
+      say('Source added.', 'ok');
+    } catch (e) { say(e.message, 'err'); }
   };
   $('btnRefresh').onclick = async function () {
-    notify('Refreshing catalogs...', '');
-    await loadState();
-    await loadCatalogs();
-    render();
-    notify('Catalogs refreshed.', 'ok');
+    say('Refreshing catalogs…', 'busy');
+    try {
+      await loadState();
+      await loadCatalogs();
+      render();
+      if ($('alert').className.indexOf('err') < 0) say('Catalogs refreshed.', 'ok');
+    } catch (e) { say("Can't reach the console: " + (e.message || e), 'err'); }
   };
   $('btnReload').onclick = async function () {
+    var b = $('btnReload');
+    b.disabled = true;
     try {
       var r = await fetch('/__reload');
-      if (r.ok) notify('Reloading Welcome Hub...', 'ok');
-      else notify('Reload rate-limited or failed (HTTP ' + r.status + ').', 'err');
-    } catch (e) { notify('Reload failed: ' + e.message, 'err'); }
+      if (r.ok) { setPending(false); say('Reloading the Welcome Hub…', 'ok'); }
+      else say(r.status === 429 ? 'A reload just ran. Try again in a few seconds.' : 'Reload failed (HTTP ' + r.status + ').', 'err');
+    } catch (e) { say('Reload failed: ' + (e.message || e), 'err'); }
+    setTimeout(function () { b.disabled = false; }, 4000);
   };
 
   (async function init() {
@@ -509,7 +480,8 @@ $('btnLog').onclick = function () { location.href = '/wh.log'; };
       await loadCatalogs();
       render();
     } catch (e) {
-      notify('Failed to initialize store: ' + (e.message || e), 'err');
+      $('grid').innerHTML = '<div class="empty">The store could not start: ' + esc(e.message || e) + '</div>';
+      say("Can't reach the console. Check that the payload is still running.", 'err');
     }
   })();
 })();
