@@ -27,7 +27,7 @@ body:
     attributes:
       label: Payload version
       description: Shown in the "WHBridge loaded" notification and on the `---- WHBridge ... start ----` line of `wh.log`.
-      placeholder: "26.12.18 beta"
+      placeholder: "26.12.18b beta"
     validations:
       required: true
 

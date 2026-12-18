@@ -162,11 +162,21 @@ void wh_update_start(void){
   pthread_attr_destroy(&attr);
 }
 
-/* Release versions are dates: compare YY.MM.DD. */
+/* Release versions are the date plus the beta of that day: "26.12.18b beta" (tag
+ * "26.12.18b-beta"). Older ones have no letter ("26.12.18 beta", "26.12.18beta").
+ * Length of the date part, and its day letter (1 = a, 0 = none). */
+static size_t version_parts(const char* v, int* letter){
+  size_t i = strspn(v, "0123456789.");
+  char c = v[i], next = c ? v[i + 1] : 0;
+  *letter = (c >= 'a' && c <= 'z' && (next == 0 || next == ' ' || next == '-')) ? c - 'a' + 1 : 0;
+  return i;
+}
+/* Compare date, then letter. */
 static int version_key(const char* v, long* key){
-  int y, m, d;
+  int y, m, d, letter;
   if (sscanf(v, "%d.%d.%d", &y, &m, &d) != 3) return 0;
-  *key = (long)y * 10000 + m * 100 + d;
+  version_parts(v, &letter);
+  *key = ((long)y * 10000 + m * 100 + d) * 100 + letter;
   return 1;
 }
 
@@ -179,9 +189,12 @@ int wh_update_newer(char* out, size_t n, int ms){
     if (g_latest[0]) wh_flog("update", "up to date (published %s)", g_latest);
     return 0;
   }
-  /* "26.12.20beta" -> "26.12.20 beta", as WH_VERSION reads. */
-  size_t i = strspn(g_latest, "0123456789.");
-  snprintf(out, n, "%.*s%s%s", (int)i, g_latest, g_latest[i] ? " " : "", g_latest + i);
+  /* "26.12.20a-beta" -> "26.12.20a beta", as WH_VERSION reads. */
+  int letter;
+  size_t i = version_parts(g_latest, &letter) + (letter ? 1 : 0);
+  const char* rest = g_latest + i;
+  while (*rest == '-' || *rest == ' ') rest++;
+  snprintf(out, n, "%.*s%s%s", (int)i, g_latest, *rest ? " " : "", rest);
   wh_flog("update", "update available: %s (running %s)", out, WH_VERSION);
   return 1;
 }
