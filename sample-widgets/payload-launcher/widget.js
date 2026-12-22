@@ -1,6 +1,7 @@
 // Payload Launcher - lists the payload web pages answering on this console and
 // opens one in the console's browser. X enters the tile, arrows pick a page,
-// X opens http://127.0.0.1:<port>/ (wh.launch), Circle leaves.
+// X opens http://127.0.0.1:<port>/ (wh.launch), Circle leaves. Square on the
+// focused tile opens Payload Manager's page.
 // Detection probes known ports on loopback; process names are not used because
 // payloads name their own processes and some move to another port when theirs
 // is taken.
@@ -10,6 +11,8 @@
   var Label = wh.Label;
   var ce = React.createElement;
 
+  var PAYLOAD_MANAGER = 8084;   // Square opens it
+
   // Default web UI ports, from each project's README (or its live page).
   // `pick`: several payloads share the port; the page <title> decides the name.
   var PAGES = [
@@ -18,7 +21,7 @@
     { port: 8080, name: 'websrv' },
     { port: 8081, name: 'App Dumper' },
     { port: 8082, name: 'Garlic Save Manager' },
-    { port: 8084, name: 'Payload Manager' },
+    { port: PAYLOAD_MANAGER, name: 'Payload Manager' },
     { port: 8095, name: 'Dump Forge' },
     { port: 8097, name: 'PS5 Dumper' },
     { port: 8099, name: 'Discord NG' },
@@ -122,6 +125,10 @@
     // Scan only while the tiles can be seen (props.hubVisible, see payload-monitor).
     var hubVisible = props.hubVisible !== false;
 
+    // Square: Payload Manager's page, found or not (it opens the browser's error page
+    // when Payload Manager isn't running).
+    wh.onPressed(wh.Button.Square, function () { wh.launch(url(PAYLOAD_MANAGER)); });
+
     React.useEffect(function () {
       if (!hubVisible) return;
       mounted.current = true;
@@ -184,5 +191,5 @@
     );
   }
 
-  wh.register(PayloadLauncher);
+  wh.register(PayloadLauncher, { hints: { square: 'Payload Manager' } });
 })(globalThis.__wh);

@@ -2,8 +2,8 @@
  *
  * Hooks evaluateJavaScript in SceShellUI with a detour that runs the widget
  * prelude in every runtime, and swaps the hub's own bytecode for a bridge HBC
- * rebuilt in place from the embedded delta for this firmware (tools/make_delta.js,
- * one per firmware via tools/build_deltas.js). It then stays resident as the
+ * rebuilt in place from the embedded delta for the console's hub build
+ * (tools/make_delta.js, one per hub build via tools/build_deltas.js). It then stays resident as the
  * widget asset server (images, settings, log lines) and reinstalls the hook if
  * ShellUI respawns.
  *
@@ -117,10 +117,10 @@ int main(void){
   log_hubs(br);
   if (!br) { notify("WHBridge failed: payload damaged (embedded hub patch)"); return 1; }
   if (!br->n)
-    /* Nothing shipped or saved for this firmware: install anyway. The hook finds
-     * the hub on its own and the console patches it when it first opens. */
-    LOG("start fw=%08x: no shipped hub patch for FW %x.%02x (shipped: %s); the hub is patched on the console when it opens\n",
-        fw, fw >> 24, (fw >> 16) & 0xff, wh_bridge_fws);
+    /* Nothing shipped or saved: install anyway. The hook finds the hub on its own
+     * and the console patches it when it first opens. */
+    LOG("start fw=%08x: no shipped hub patch (shipped for: %s); the hub is patched on the console when it opens\n",
+        fw, wh_bridge_fws);
   for (size_t i = 0; i < br->n; i++)
     LOG("start fw=%08x hub build %zu/%zu: delta=%zuB -> bridge %zuB for hub %lluB\n", fw, i + 1, br->n,
         br->hubs[i].dlen, br->hubs[i].blen, (unsigned long long)br->hubs[i].hub_size);

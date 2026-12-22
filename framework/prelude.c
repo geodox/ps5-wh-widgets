@@ -148,7 +148,7 @@ void build_prelude(char** outbuf, size_t* outlen, const struct wh_bridge* br){
   /* Hub module ids move between hub builds (tools/fid_match.js); the loader
    * requires hub modules (stock frame/header, MINI registry) by these ids, keyed
    * by the map's module names. A module the matcher could not resolve is absent.
-   * One table per hub build of this firmware, picked by the index digit after
+   * One table per hub build in the bridge, picked by the index digit after
    * them: the detour overwrites that digit with the matching delta's selector
    * when the hub loads, just before this statement runs for the hub's bundle. */
   WHAPP("globalThis.__wh_hubmods=[");

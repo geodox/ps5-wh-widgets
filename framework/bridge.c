@@ -42,14 +42,23 @@ int wh_bridge_find(const struct wh_bridge *b, uint64_t hub_size, const uint8_t s
 struct wh_bridge *wh_bridge_for_fw(uint32_t fw){
   struct wh_bridge *b = &g_bridge;
   *b = (struct wh_bridge){ .fw = fw >> 16 };
-  for (size_t i = 0; i < sizeof wh_deltas / sizeof wh_deltas[0]; i++) {
-    if (wh_deltas[i].fw != b->fw) continue;
-    const uint8_t *d = wh_deltas[i].start;
-    size_t n = (size_t)(wh_deltas[i].end - d);
-    if (wh_bridge_add(b, d, n, wh_deltas[i].hubmods, 0)) {
-      LOG("embedded delta %zu for %x.%02x is corrupt (%zuB)\n", b->n, b->fw >> 8, b->fw & 0xff, n);
-      return 0;
+  /* A delta depends only on its hub build (the maps for one hub on several
+   * firmwares differ only in `fw`), and the detour applies one only to a hub of
+   * the same size and source hash. So every shipped delta goes in: this
+   * firmware's first, then the rest, which covers a hub build that was dumped on
+   * another firmware (FW 11.20 running the built-in 11.0.2 hub of 11.40). */
+  for (int pass = 0; pass < 2; pass++)
+    for (size_t i = 0; i < sizeof wh_deltas / sizeof wh_deltas[0]; i++) {
+      if ((wh_deltas[i].fw == b->fw) != (pass == 0)) continue;
+      const uint8_t *d = wh_deltas[i].start;
+      size_t n = (size_t)(wh_deltas[i].end - d);
+      int rc = wh_bridge_add(b, d, n, wh_deltas[i].hubmods, 0);
+      if (rc == -1) {
+        LOG("embedded delta %zu for %x.%02x is corrupt (%zuB)\n", i, wh_deltas[i].fw >> 8, wh_deltas[i].fw & 0xff, n);
+        return 0;
+      }
+      /* -3: that hub is in already (shipped for several firmwares); -2 cannot
+       * happen, build_deltas.js caps the hub builds at WH_MAX_HUBS */
     }
-  }
-  return b;   /* may be empty: the console then patches every hub build itself */
+  return b;
 }

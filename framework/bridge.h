@@ -1,7 +1,8 @@
 /* The bridge for this console's hub: which embedded deltas to use (one per
  * supported hub build, built by tools/build_deltas.js; a firmware can have
- * several, since consoles on one firmware can run different Welcome Hub builds)
- * and the hub facts that go with them. The detour tries them in order and
+ * several, since consoles on one firmware can run different Welcome Hub builds,
+ * and a hub build dumped on one firmware can run on another) and the hub facts
+ * that go with them. The detour tries them in order and
  * swaps only for the one whose hub size and source hash match, so a hub that
  * differs from every dump stays untouched. */
 #ifndef WH_BRIDGE_H
@@ -9,7 +10,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define WH_MAX_HUBS 10      /* per firmware: the hub index is one prelude digit */
+#define WH_MAX_HUBS 10      /* shipped + patched on the console: the hub index is one prelude digit */
 
 struct wh_hub {
   const uint8_t *delta;     /* tools/make_delta.js blob */
@@ -23,18 +24,17 @@ struct wh_hub {
 };
 
 struct wh_bridge {
-  unsigned fw;              /* firmware the deltas were built for (0x1360 = FW 13.60) */
-  size_t n;                 /* hub builds for it, tried in this order */
+  unsigned fw;              /* console firmware (0x1360 = FW 13.60): its deltas go first */
+  size_t n;                 /* hub builds, tried in this order */
   struct wh_hub hubs[WH_MAX_HUBS];
   size_t dlen;              /* all deltas laid out back to back (16-byte aligned) */
   size_t blen;              /* largest bridge: the one buffer every delta rebuilds into */
   uint64_t bhash;           /* FNV-1a64 over the deltas: spots identical bridges on reload */
 };
 
-/* The bridge for kernel firmware version `fw` (kernel_get_fw_version()): the
- * built-in deltas for it, plus what hubauto.c adds. It has no hub builds when
- * this payload ships none for that firmware. NULL when an embedded delta is
- * corrupt. */
+/* The bridge for kernel firmware version `fw` (kernel_get_fw_version()): every
+ * built-in delta, the ones built for `fw` first, plus what hubauto.c adds. NULL
+ * when an embedded delta is corrupt. */
 struct wh_bridge *wh_bridge_for_fw(uint32_t fw);
 
 /* Append a hub build: `delta` (make_delta.js layout) and `hubmods` must stay

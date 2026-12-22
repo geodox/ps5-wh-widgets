@@ -154,6 +154,61 @@ static int build_on_thread(const uint8_t *hub, size_t len, struct hp_result *r){
   return j.rc;
 }
 
+/* Copies `len` bytes from ShellUI in `chunk`-sized reads. 0 = done. */
+static int read_chunks(pid_t pid, uintptr_t data, uint8_t *out, size_t len, size_t chunk){
+  for (size_t o = 0; o < len; o += chunk) {
+    size_t n = len - o < chunk ? len - o : chunk;
+    if (remote_read(pid, data + o, out + o, n)) {
+      LOG("hub patch: reading the hub from ShellUI failed at %zu\n", o);
+      return -1;
+    }
+  }
+  return 0;
+}
+static int footer_ok(const uint8_t *hub, size_t len){
+  uint8_t sum[20];
+  hp_sha1(hub, len - 20, sum);
+  return !memcmp(sum, hub + len - 20, 20);
+}
+static size_t zero_pages(const uint8_t *p, size_t len){
+  static const uint8_t z[0x1000];
+  size_t n = 0;
+  for (size_t o = 0; o + sizeof z <= len; o += sizeof z) n += !memcmp(p + o, z, sizeof z);
+  return n;
+}
+static void sha_hex(const uint8_t *p, size_t len, char out[41]){
+  uint8_t h[20];
+  hp_sha1(p, len, h);
+  for (int i = 0; i < 20; i++) snprintf(out + 2 * i, 3, "%02x", h[i]);
+}
+
+/* The hub's bytecode, copied out of ShellUI and checked against its own SHA-1
+ * footer (a complete, unmodified HBC), or NULL with the reason logged. A copy
+ * that fails the check is read once more in smaller pieces; if that fails too,
+ * the log gets what tells a bad read from a hub changed in memory: both copies'
+ * SHA-1, their all-zero pages, and where they first differ. */
+static uint8_t *read_hub(pid_t pid, uintptr_t data, size_t len, const char *hid){
+  uint8_t *a = malloc(len), *b = 0;
+  if (!a) { LOG("hub patch: out of memory for %zu B\n", len); return 0; }
+  if (read_chunks(pid, data, a, len, 0x100000)) goto fail;
+  if (footer_ok(a, len)) return a;
+  LOG("hub %s: copy fails its SHA-1 footer; reading it again in 64 KB pieces\n", hid);
+  if (!(b = malloc(len))) { LOG("hub patch: out of memory for a second copy\n"); goto fail; }
+  if (read_chunks(pid, data, b, len, 0x10000)) goto fail;
+  if (footer_ok(b, len)) { LOG("hub %s: second copy is complete\n", hid); free(a); return b; }
+  char sa[41], sb[41];
+  sha_hex(a, len, sa); sha_hex(b, len, sb);
+  size_t d = 0;
+  while (d < len && a[d] == b[d]) d++;
+  char diff[48] = "copies identical";
+  if (d < len) snprintf(diff, sizeof diff, "copies differ from byte %zu", d);
+  LOG("hub patch failed: hub %s fails its SHA-1 footer twice (sha1 %s / %s, zero 4 KB pages %zu / %zu of %zu, %s); "
+      "the hub stays stock\n", hid, sa, sb, zero_pages(a, len), zero_pages(b, len), len / 0x1000, diff);
+fail:
+  free(a); free(b);
+  return 0;
+}
+
 static uintptr_t g_cave;                 /* cave the count below belongs to */
 static uint64_t g_seen;                  /* CV_UNMATCH count already handled */
 static struct { uint64_t size; uint8_t hash[20]; } g_tried[16];
@@ -178,14 +233,10 @@ int wh_hubauto_poll(pid_t pid, struct wh_bridge *br){
   if (br->n == WH_MAX_HUBS) { LOG("hub %s (HBC %llu B) has no delta, and no room for another hub build\n", hid, (unsigned long long)size); return 0; }
   LOG("hub %s (HBC %llu B) has no delta in this payload: building one on the console\n", hid, (unsigned long long)size);
   notify("WHBridge: new Welcome Hub build\nPatching it on the console...");
-  uint8_t *hub = malloc((size_t)size);
-  if (!hub) { LOG("hub patch: out of memory for %llu B\n", (unsigned long long)size); return 0; }
-  for (uint64_t o = 0; o < size; o += 0x100000) {
-    size_t n = size - o < 0x100000 ? (size_t)(size - o) : 0x100000;
-    if (remote_read(pid, data + o, hub + o, n)) {
-      LOG("hub patch: reading the hub from ShellUI failed at %llu\n", (unsigned long long)o);
-      free(hub); return 0;
-    }
+  uint8_t *hub = read_hub(pid, data, (size_t)size, hid);
+  if (!hub) {
+    notify("WHBridge: this Welcome Hub build could not be patched\nThe hub stays stock. Details: wh.log");
+    return 0;
   }
   struct hp_result r;
   uint64_t t0 = (uint64_t)time(0);
