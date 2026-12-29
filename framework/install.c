@@ -24,6 +24,17 @@
 
 uintptr_t wh_cave_addr = 0;
 
+/* Other payloads that hook the same slot and whose cave can be chained: page-aligned,
+ * magic at +0x00, chained orig_eval at +0x08 (read on every call, so it can be
+ * rewritten). DSCNGHB<n>: ps5-discord-ng, the same header from DSCNGHB1 to DSCNGHB3.
+ * SPCARD01: ps5-spotify-card. */
+static int known_cave(const uint8_t* hdr){
+  return (!memcmp(hdr, "DSCNGHB", 7) && hdr[7] >= '1' && hdr[7] <= '9') || !memcmp(hdr, "SPCARD01", 8);
+}
+static int is_our_cave(const uint8_t* oc){
+  return memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0;
+}
+
 /* br->delta (tools/make_delta.js): the detour rebuilds the bridge from the hub's
  * own bytecode, so the payload never carries the full bridge HBC */
 static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out){
@@ -54,44 +65,34 @@ static int install_locked(pid_t pid, const struct wh_bridge* br, int* reload_out
     else if (memcmp(pro,EXPECTED_PROLOGUE,11)) rc = WH_RC_NO_HOOKPOINT;
     uintptr_t chain_fn = fn2, patch_slot = vslot;
     if (rc==0 && slotv != fn2) {
-      /* Already hooked. Recognize our own WHBRIDGE cave OR ps5-discord-ng's
-       * DSCNGHB<n> cave (page-aligned, magic at +0x00, chained orig_eval at +0x08;
-       * the header is the same from DSCNGHB1 to DSCNGHB3)
-       * so both payloads coexist in any load order and survive reloads. */
-      uint8_t oc[CV_PRELUDE];
-      if (remote_read(pid,(uintptr_t)slotv,oc,sizeof oc)==0 &&
-          memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0) {
+      /* Already hooked. Our own cave may be on top, or below the caves of payloads we
+       * know (known_cave), so all of them coexist in any load order and survive reloads. */
+      uint8_t oc[CV_PRELUDE], hdr[16] = {0};
+      uintptr_t at = (uintptr_t)slotv, link = vslot;     /* link: where the pointer to `at` is stored */
+      char above[9] = "";
+      for (int n = 0; n < 4 && at != fn2; n++) {
+        uintptr_t page = at & ~(uintptr_t)0xfff;
+        if (remote_read(pid, page, hdr, sizeof hdr) || !known_cave(hdr)) break;
+        if (!above[0]) memcpy(above, hdr, 8);
+        link = page + 8;
+        at = (uintptr_t)get64(hdr + 8);
+      }
+      if (at != fn2 && remote_read(pid,at,oc,sizeof oc)==0 && is_our_cave(oc)) {
+        /* replace our cave where it is and keep what it was chained onto */
         reload = 1;
+        patch_slot = link;
         uint64_t prev_b = get64(oc+CV_DET+WH_C_ORIG_B);
         if (prev_b) chain_fn = (uintptr_t)prev_b;
         if (get64(oc+CV_SIG+8) == blen && get64(oc+CV_SIG+16) == bhash)
           old_h = get64(oc+CV_BDATA+WH_C_DAIMM);   /* identical bridge already in ShellUI */
-        LOG("reload: replacing our hook at %#lx (bridge %s, chain %#lx)\n",
-            (long)slotv, old_h ? "reused" : "re-uploaded", (long)chain_fn);
+        LOG("reload: replacing our hook at %#lx%s%s (bridge %s, chain %#lx)\n", (long)at,
+            above[0] ? " under " : "", above, old_h ? "reused" : "re-uploaded", (long)chain_fn);
+      } else if (above[0]) {
+        /* known caves only: chain ours in front of them */
+        chain_fn = (uintptr_t)slotv;
+        LOG("chaining onto %s hook at %#lx\n", above, (long)chain_fn);
       } else {
-        uintptr_t dng_page = (uintptr_t)slotv & ~(uintptr_t)0xfff;
-        uint8_t dng_hdr[16] = {0};
-        if (remote_read(pid, dng_page, dng_hdr, 16)==0 && !memcmp(dng_hdr, "DSCNGHB", 7) && dng_hdr[7] >= '1' && dng_hdr[7] <= '9') {
-          uint64_t dng_orig = get64(dng_hdr + 8);
-          if (dng_orig != fn2 &&
-              remote_read(pid, (uintptr_t)dng_orig, oc, sizeof oc)==0 &&
-              memcmp(oc+CV_DET, WH_C_DET, 8)==0 && memcmp(oc+CV_SIG, "WHBRIDGE", 8)==0) {
-            /* vslot -> DSCNGHB -> WHBRIDGE -> fn2: replace WHBRIDGE under DSCNGHB */
-            reload = 1;
-            patch_slot = dng_page + 8;
-            chain_fn = fn2;
-            if (get64(oc+CV_SIG+8) == blen && get64(oc+CV_SIG+16) == bhash)
-              old_h = get64(oc+CV_BDATA+WH_C_DAIMM);
-            LOG("reload under %.8s: updating %#lx (bridge %s)\n", (char*)dng_hdr,
-                (long)patch_slot, old_h ? "reused" : "re-uploaded");
-          } else {
-            /* vslot -> DSCNGHB -> fn2: chain WHBRIDGE in front of DSCNGHB */
-            chain_fn = (uintptr_t)slotv;
-            LOG("chaining onto %.8s hook at %#lx\n", (char*)dng_hdr, (long)chain_fn);
-          }
-        } else {
-          rc = WH_RC_FOREIGN_HOOK;
-        }
+        rc = WH_RC_FOREIGN_HOOK;
       }
     }
     if (rc==0) {
